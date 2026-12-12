@@ -34,6 +34,8 @@ import '../../scanner/ui/scan_home_screen.dart';
 import '../../schedule/data/schedule_repository.dart';
 import '../../schedule/ui/shift_style.dart';
 import '../../shell/home_shell.dart';
+import '../../stock/data/stock_repository.dart';
+import '../../stock/ui/checklist_today_screen.dart';
 import '../../stock/ui/stock_scan_screen.dart';
 
 DateTime _thisMonth() {
@@ -75,6 +77,7 @@ class HomeScreen extends ConsumerWidget {
     ref.invalidate(kinerjaMonthProvider(_thisMonth()));
     ref.invalidate(unclaimedJaspelProvider);
     ref.invalidate(todayMeetingsProvider);
+    ref.invalidate(checklistTodayProvider);
     try {
       await ref.read(attendanceConfigProvider.future);
     } catch (_) {
@@ -104,6 +107,7 @@ class HomeScreen extends ConsumerWidget {
                       children: [
                         const StaggerIn(index: 0, child: _TodayCard()),
                         const _MeetingToday(),
+                        const _ChecklistToday(),
                         const SizedBox(height: Sp.lg + 4),
                         StaggerIn(index: 1, child: _Services()),
                         const SizedBox(height: Sp.lg + 4),
@@ -1148,7 +1152,9 @@ class _MeetingToday extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            m.ongoing ? 'Rapat sedang berlangsung' : 'Rapat hari ini',
+                            m.ongoing
+                                ? 'Rapat sedang berlangsung'
+                                : 'Rapat hari ini',
                             style: context.text.labelSmall?.copyWith(
                               color: c.inkMuted,
                             ),
@@ -1189,6 +1195,72 @@ class _MeetingToday extends ConsumerWidget {
               ),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Ringkasan checklist fasilitas hari ini; ketuk untuk melihat siapa sudah
+/// mengerjakan apa. Tidak tampil bila belum ada fasilitas berchecklist.
+class _ChecklistToday extends ConsumerWidget {
+  const _ChecklistToday();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final t = ref.watch(checklistTodayProvider).value;
+    if (t == null || t.due == 0 && t.issues.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final c = context.mx;
+    final h = context.hues;
+    final title = t.pending > 0
+        ? '${t.pending} belum dikerjakan'
+        : t.waiting > 0
+        ? 'Sisanya dibuka nanti'
+        : 'Semua sudah dikerjakan';
+    final detail = [
+      '${t.done} dari ${t.due} selesai',
+      if (t.issues.isNotEmpty) '${t.issues.length} perlu tindak lanjut',
+    ].join(', ');
+    return Padding(
+      padding: const EdgeInsets.only(top: Sp.lg),
+      child: MxCard(
+        semanticLabel: 'Checklist fasilitas hari ini: $title, $detail.',
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const ChecklistTodayScreen()),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: h.sky.bg,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.checklist_rounded, color: h.sky.fg),
+            ),
+            const SizedBox(width: Sp.md),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Checklist fasilitas hari ini',
+                    style: context.text.labelSmall?.copyWith(color: c.inkMuted),
+                  ),
+                  Text(title, style: context.text.titleSmall),
+                  Text(
+                    detail,
+                    style: context.text.bodySmall?.copyWith(color: c.inkMuted),
+                  ),
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: c.inkMuted),
+          ],
+        ),
       ),
     );
   }

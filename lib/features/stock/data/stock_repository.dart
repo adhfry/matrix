@@ -327,6 +327,25 @@ class StockHistory {
   final List<StockHistoryItem> items;
 }
 
+/// Semua titik fasilitas berchecklist hari ini, urutan dari server:
+/// belum dikerjakan dulu, lalu menunggu jam buka, insidentil, selesai.
+class ChecklistToday {
+  const ChecklistToday(this.facilities);
+  final List<AssetInfo> facilities;
+
+  Iterable<AssetInfo> get _rows => facilities.where((a) => a.checklist != null);
+  int get pending =>
+      _rows.where((a) => a.checklist!.status == 'pending').length;
+  int get waiting =>
+      _rows.where((a) => a.checklist!.status == 'waiting').length;
+  int get done => _rows.where((a) => a.checklist!.status == 'done').length;
+
+  /// Wajib hari ini = yang belum, yang menunggu jam buka, dan yang sudah.
+  int get due => pending + waiting + done;
+  List<AssetInfo> get issues =>
+      _rows.where((a) => a.checklist!.openIssue != null).toList();
+}
+
 class StockRepository {
   StockRepository(this._api);
   static const _p = ApiClient.prefix;
@@ -356,6 +375,13 @@ class StockRepository {
       },
     );
     return AssetInfo.fromJson(J.m(res));
+  }
+
+  Future<ChecklistToday> checklistToday() async {
+    final d = J.m(await _api.get('$_p/checklists/today'));
+    return ChecklistToday(
+      J.l(d['facilities']).map(AssetInfo.fromJson).toList(),
+    );
   }
 
   Future<ChecklistSaved> submitChecklist(
@@ -456,3 +482,7 @@ final stockHistoryProvider = FutureProvider.autoDispose
     .family<StockHistory, DateTime>(
       (ref, m) => ref.watch(stockRepositoryProvider).history(m),
     );
+
+final checklistTodayProvider = FutureProvider.autoDispose<ChecklistToday>(
+  (ref) => ref.watch(stockRepositoryProvider).checklistToday(),
+);

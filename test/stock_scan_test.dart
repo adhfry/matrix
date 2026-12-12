@@ -9,6 +9,7 @@ import 'package:matrix/core/api/api_client.dart';
 import 'package:matrix/core/storage/secure_store.dart';
 import 'package:matrix/features/stock/data/stock_repository.dart';
 import 'package:matrix/features/stock/ui/checklist_sheet.dart';
+import 'package:matrix/features/stock/ui/checklist_today_screen.dart';
 import 'package:matrix/features/stock/ui/scan_brackets.dart';
 import 'package:matrix/features/stock/ui/stock_history_screen.dart';
 import 'package:matrix/features/stock/ui/stock_scan_screen.dart';
@@ -100,6 +101,14 @@ class _FakeRepo extends StockRepository {
   final checks = <(String, Map<String, String>, String)>[];
   final followups = <(int, String, bool)>[];
   AssetInfo? facility;
+  ChecklistToday today = const ChecklistToday([]);
+  int todayLoads = 0;
+
+  @override
+  Future<ChecklistToday> checklistToday() async {
+    todayLoads++;
+    return today;
+  }
 
   @override
   Future<ChecklistSaved> submitChecklist(
@@ -112,12 +121,7 @@ class _FakeRepo extends StockRepository {
     final ok = answers['air'] != 'buruk';
     final log = _log(ok: ok);
     return (
-      asset: _facility(
-        code,
-        status: 'done',
-        done: log,
-        issue: ok ? null : log,
-      ),
+      asset: _facility(code, status: 'done', done: log, issue: ok ? null : log),
       message: 'Checklist $code tersimpan.',
     );
   }
@@ -355,6 +359,51 @@ void main() {
       expect(repo.followups, [(7, 'Air ditambah', false)]);
     });
 
+    testWidgets('daftar hari ini: siapa sudah mengerjakan, ketuk untuk mengisi', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      repo = _FakeRepo()
+        ..today = ChecklistToday([
+          _facility('KOLAM-01', issue: _log(ok: false)),
+          _facility('GENSET-01', status: 'done', done: _log(ok: true)),
+        ]);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            stockRepositoryProvider.overrideWithValue(repo),
+            secureStoreProvider.overrideWithValue(store),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: const ChecklistTodayScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 dari 2 sudah dikerjakan'), findsOneWidget);
+      expect(find.text('1 belum dikerjakan'), findsOneWidget);
+      expect(find.text('Perlu tindak lanjut'), findsOneWidget);
+      expect(
+        find.text('Sudah dikerjakan oleh Uji pukul 08.05'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.text('Belum dikerjakan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Jadwal wajib: Setiap hari'), findsOneWidget);
+
+      // Lembar ditutup: daftar dimuat ulang supaya nama pengerja terbaru tampil.
+      final loads = repo.todayLoads;
+      Navigator.of(tester.element(find.byType(ChecklistSheet))).pop();
+      await tester.pumpAndSettle();
+      expect(repo.todayLoads, loads + 1);
+    });
+
     testWidgets('hitungan genset diteruskan saat lembar dibuka lagi', (
       tester,
     ) async {
@@ -544,10 +593,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('AC (Pendingin Ruangan)'), findsOneWidget);
           expect(find.text('Ruang Sampling'), findsOneWidget);
-          expect(
-            find.text('1 Des 2026, kalibrasi, oleh Uji'),
-            findsOneWidget,
-          );
+          expect(find.text('1 Des 2026, kalibrasi, oleh Uji'), findsOneWidget);
 
           // Tanpa keterangan: belum dikirim.
           await tester.ensureVisible(find.text('Simpan catatan'));

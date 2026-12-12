@@ -81,10 +81,7 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
 
   void _run(DateTime at) {
     _tick?.cancel();
-    _tick = Timer.periodic(
-      const Duration(seconds: 1),
-      (_) => setState(() {}),
-    );
+    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
     setState(() => _startedAt = at);
   }
 
@@ -117,7 +114,8 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
     } on PlatformException {
       if (mounted) {
         setState(
-          () => _error = 'Kamera tidak bisa dibuka. Periksa izin kamera MATRIX.',
+          () =>
+              _error = 'Kamera tidak bisa dibuka. Periksa izin kamera MATRIX.',
         );
       }
     }
@@ -369,9 +367,7 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
         ],
         selected: {?value},
         onSelectionChanged: (v) => setState(() {
-          v.isEmpty
-              ? _answers.remove(item.key)
-              : _answers[item.key] = v.first;
+          v.isEmpty ? _answers.remove(item.key) : _answers[item.key] = v.first;
         }),
       ),
       const SizedBox(height: Sp.lg),
@@ -417,7 +413,12 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
           children: [
             ClipRRect(
               borderRadius: BorderRadius.circular(8),
-              child: Image.file(photo, width: 72, height: 72, fit: BoxFit.cover),
+              child: Image.file(
+                photo,
+                width: 72,
+                height: 72,
+                fit: BoxFit.cover,
+              ),
             ),
             const SizedBox(width: Sp.md),
             const Expanded(child: Text('Foto bukti siap dikirim')),
