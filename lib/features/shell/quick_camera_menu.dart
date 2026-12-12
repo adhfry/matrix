@@ -35,7 +35,7 @@ class _Option {
 }
 
 const _options = [
-  _Option(QuickCameraAction.stock, MxGlyph.barang, 'Ambil barang', -152),
+  _Option(QuickCameraAction.stock, MxGlyph.barang, 'Barang & aset', -152),
   _Option(QuickCameraAction.attendance, MxGlyph.absen, 'Absen', -90),
   _Option(QuickCameraAction.ktp, MxGlyph.pasien, 'Scan KTP pasien', -28),
 ];

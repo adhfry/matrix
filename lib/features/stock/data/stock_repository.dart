@@ -1,5 +1,7 @@
+import 'dart:io';
 import 'dart:math';
 
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
@@ -44,6 +46,200 @@ class StockBatchInfo {
       unit: J.s(item['unit']),
       expiry: J.date(j['expiry_date']),
       expired: J.b(j['expired']),
+    );
+  }
+}
+
+/// Hasil pindai: label barang stok atau label aset, dikenali oleh server.
+sealed class ScanTarget {
+  const ScanTarget();
+}
+
+class StockTarget extends ScanTarget {
+  const StockTarget(this.batch);
+  final StockBatchInfo batch;
+}
+
+class AssetTarget extends ScanTarget {
+  const AssetTarget(this.asset);
+  final AssetInfo asset;
+}
+
+class AssetMaintenance {
+  const AssetMaintenance({
+    required this.typeLabel,
+    required this.date,
+    this.user,
+  });
+  final String typeLabel;
+  final DateTime date;
+  final String? user;
+}
+
+class ChecklistOptionInfo {
+  const ChecklistOptionInfo(this.value, this.label);
+  final String value;
+  final String label;
+}
+
+/// Satu butir pemeriksaan: pilihan kondisi, atau lama waktu dalam menit.
+class ChecklistItemInfo {
+  const ChecklistItemInfo({
+    required this.key,
+    required this.label,
+    required this.isDuration,
+    this.options = const [],
+  });
+  final String key;
+  final String label;
+  final bool isDuration;
+  final List<ChecklistOptionInfo> options;
+}
+
+/// Satu pengecekan yang sudah tersimpan.
+class ChecklistLogInfo {
+  const ChecklistLogInfo({
+    required this.id,
+    required this.user,
+    required this.date,
+    required this.time,
+    required this.unresolved,
+    required this.findings,
+    this.notes,
+  });
+  final int id;
+  final String user;
+  final DateTime date;
+  final String time;
+
+  /// Ada temuan yang belum ditangani.
+  final bool unresolved;
+  final List<String> findings;
+  final String? notes;
+
+  static ChecklistLogInfo? parse(Object? v) {
+    final j = J.m(v);
+    final date = J.date(j['date']);
+    if (date == null) return null;
+    return ChecklistLogInfo(
+      id: J.i(j['id']),
+      user: J.s(j['user']) ?? 'pegawai',
+      date: date,
+      time: (J.s(j['time']) ?? '').replaceFirst(':', '.'),
+      unresolved: J.b(j['has_issue']) && !J.b(j['resolved']),
+      findings: [
+        for (final a in J.l(j['answers']))
+          if (!J.b(a['ok'])) '${J.s(a['label'])}: ${J.s(a['text'])}',
+      ],
+      notes: J.s(j['notes']),
+    );
+  }
+}
+
+/// Keadaan checklist harian satu fasilitas saat ini (jam mengikuti server).
+class ChecklistInfo {
+  const ChecklistInfo({
+    required this.status,
+    required this.scheduleText,
+    required this.followupTitle,
+    required this.items,
+    this.opensAt,
+    this.done,
+    this.openIssue,
+  });
+
+  /// pending | optional | waiting | done
+  final String status;
+  final String scheduleText;
+  final String followupTitle;
+  final List<ChecklistItemInfo> items;
+  final String? opensAt;
+  final ChecklistLogInfo? done;
+  final ChecklistLogInfo? openIssue;
+
+  bool get canCheck => status == 'pending' || status == 'optional';
+
+  String get statusText => switch (status) {
+    'done' => 'Sudah dikerjakan oleh ${done?.user} pukul ${done?.time}',
+    'waiting' => 'Dibuka pukul ${opensAt?.replaceFirst(':', '.')} WIB',
+    'optional' => 'Di luar jadwal rutin (insidentil)',
+    _ => 'Belum dikerjakan',
+  };
+
+  static ChecklistInfo? parse(Object? v) {
+    final j = J.m(v);
+    final status = J.s(j['status']);
+    if (status == null) return null;
+    return ChecklistInfo(
+      status: status,
+      scheduleText: J.s(j['schedule_text']) ?? '-',
+      followupTitle: J.s(j['followup_title']) ?? 'Tindak lanjut',
+      opensAt: J.s(j['opens_at']),
+      items: [
+        for (final i in J.l(j['items']))
+          ChecklistItemInfo(
+            key: J.s(i['key']) ?? '',
+            label: J.s(i['label']) ?? '-',
+            isDuration: J.s(i['type']) == 'duration',
+            options: [
+              for (final o in J.l(i['options']))
+                ChecklistOptionInfo(
+                  J.s(o['value']) ?? '',
+                  J.s(o['label']) ?? '-',
+                ),
+            ],
+          ),
+      ],
+      done: ChecklistLogInfo.parse(j['done']),
+      openIssue: ChecklistLogInfo.parse(j['open_issue']),
+    );
+  }
+}
+
+typedef ChecklistSaved = ({AssetInfo asset, String message});
+
+/// Satu unit aset atau titik fasilitas SENTRA.
+class AssetInfo {
+  const AssetInfo({
+    required this.code,
+    required this.name,
+    required this.categoryLabel,
+    required this.location,
+    required this.statusLabel,
+    this.serialNumber,
+    this.lastMaintenance,
+    this.checklist,
+  });
+
+  final String code;
+  final String name;
+  final String categoryLabel;
+  final String location;
+  final String statusLabel;
+  final String? serialNumber;
+  final AssetMaintenance? lastMaintenance;
+
+  /// Null bila aset tidak memakai checklist harian.
+  final ChecklistInfo? checklist;
+
+  factory AssetInfo.fromJson(Map<String, dynamic> j) {
+    final last = J.m(j['last_maintenance']);
+    final date = J.date(last['date']);
+    return AssetInfo(
+      code: J.s(j['code']) ?? '-',
+      name: J.s(j['name']) ?? 'Aset',
+      categoryLabel: J.s(j['category_label']) ?? '-',
+      location: J.s(j['location']) ?? '-',
+      statusLabel: J.s(j['status_label']) ?? '-',
+      serialNumber: J.s(j['serial_number']),
+      checklist: ChecklistInfo.parse(j['checklist']),
+      lastMaintenance: date == null
+          ? null
+          : AssetMaintenance(
+              typeLabel: J.s(last['type_label']) ?? 'Perawatan',
+              date: date,
+              user: J.s(last['user']),
+            ),
     );
   }
 }
@@ -137,9 +333,72 @@ class StockRepository {
   final ApiClient _api;
   final _rand = Random.secure();
 
-  Future<StockBatchInfo> verify(String code) async => StockBatchInfo.fromJson(
-    J.m(await _api.post('$_p/stock/verify', data: {'code': code})),
-  );
+  Future<ScanTarget> scan(String code) async {
+    final d = J.m(await _api.post('$_p/stock/scan', data: {'code': code}));
+    return J.s(d['type']) == 'asset'
+        ? AssetTarget(AssetInfo.fromJson(J.m(d['asset'])))
+        : StockTarget(StockBatchInfo.fromJson(J.m(d['batch'])));
+  }
+
+  Future<AssetInfo> recordMaintenance(
+    String code, {
+    required String type,
+    required DateTime date,
+    required String text,
+  }) async {
+    final res = await _api.post(
+      '$_p/stock/assets/${Uri.encodeComponent(code)}/maintenance',
+      data: {
+        'activity_type': type,
+        'activity_date':
+            '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+        'description': text,
+      },
+    );
+    return AssetInfo.fromJson(J.m(res));
+  }
+
+  Future<ChecklistSaved> submitChecklist(
+    String code, {
+    required Map<String, String> answers,
+    String notes = '',
+    File? photo,
+  }) => _saveChecklist('assets/${Uri.encodeComponent(code)}', {
+    for (final a in answers.entries) 'answers[${a.key}]': a.value,
+    if (notes.isNotEmpty) 'notes': notes,
+  }, photo);
+
+  Future<ChecklistSaved> sendFollowup(
+    int logId, {
+    required String notes,
+    required bool resolved,
+    File? photo,
+  }) => _saveChecklist('logs/$logId/followups', {
+    'notes': notes,
+    'resolved': resolved ? '1' : '0',
+  }, photo);
+
+  Future<ChecklistSaved> _saveChecklist(
+    String path,
+    Map<String, String> fields,
+    File? photo,
+  ) async {
+    final res = await _api.postWithMessage(
+      '$_p/checklists/$path',
+      data: FormData.fromMap({
+        ...fields,
+        if (photo != null)
+          'photo': await MultipartFile.fromFile(
+            photo.path,
+            filename: 'bukti.jpg',
+          ),
+      }),
+    );
+    return (
+      asset: AssetInfo.fromJson(J.m(res.data)),
+      message: res.message ?? 'Tersimpan.',
+    );
+  }
 
   /// [quick] = Scan Cepat: 1 unit, catatan diisi server "Scan Cepat".
   Future<StockTakeResult> take(

@@ -8,17 +8,21 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../../app/theme/tokens.dart';
+import '../../../core/api/api_client.dart';
 import '../../../core/format/fmt.dart';
 import '../../../core/sound/scan_sound.dart';
 import '../../../core/storage/secure_store.dart';
 import '../../../core/widgets/mx.dart';
 import '../data/stock_repository.dart';
+import 'asset_sheet.dart';
+import 'checklist_sheet.dart';
 import 'scan_brackets.dart';
 import 'stock_history_screen.dart';
 import 'stock_take_sheet.dart';
 
-/// Scan QR label barang/reagen SENTRA. Mode biasa: scan -> periksa -> ambil.
-/// Scan Cepat: scan -> langsung berkurang 1 unit dengan catatan "Scan Cepat".
+/// Satu pintu scan label SENTRA. Barang stok, mode biasa: periksa -> ambil;
+/// Scan Cepat: langsung berkurang 1 unit. Aset selalu membuka lembar perawatan,
+/// juga saat Scan Cepat menyala.
 class StockScanScreen extends ConsumerStatefulWidget {
   const StockScanScreen({
     super.key,
@@ -160,12 +164,20 @@ class _StockScanScreenState extends ConsumerState<StockScanScreen>
           .take(value, quick: true);
       if (!mounted) return;
       setState(() => _session.insert(0, res));
+    } on ApiException catch (e) {
+      // Server tidak mengurangi stok apa pun untuk label aset.
+      if (e.code == 'asset_label') return await _review(value);
+      _fail(e);
     } catch (e) {
-      HapticFeedback.heavyImpact();
-      if (mounted) setState(() => _error = '$e');
+      _fail(e);
     } finally {
       if (mounted) setState(() => _busy = _loading = false);
     }
+  }
+
+  void _fail(Object e) {
+    HapticFeedback.heavyImpact();
+    if (mounted) setState(() => _error = '$e');
   }
 
   Future<void> _review(String value) async {
@@ -174,21 +186,41 @@ class _StockScanScreenState extends ConsumerState<StockScanScreen>
       _error = null;
     });
     try {
-      final batch = await ref.read(stockRepositoryProvider).verify(value);
+      final target = await ref.read(stockRepositoryProvider).scan(value);
       if (!mounted) return;
       setState(() => _loading = false);
-      final res = await showStockTakeSheet(context, code: value, batch: batch);
-      if (res != null && mounted) {
-        setState(() => _session.insert(0, res));
-        showMxSnack(
-          context,
-          '${res.quantity} ${res.batch.unitLabel} ${res.batch.itemName} tercatat.',
-          tone: Tone.ok,
-        );
+      switch (target) {
+        case AssetTarget(:final asset) when asset.checklist != null:
+          final message = await showChecklistSheet(context, asset: asset);
+          if (message != null && mounted) {
+            showMxSnack(context, message, tone: Tone.ok);
+          }
+        case AssetTarget(:final asset):
+          final res = await showAssetSheet(context, asset: asset);
+          if (res != null && mounted) {
+            showMxSnack(
+              context,
+              'Perawatan ${res.code} tercatat.',
+              tone: Tone.ok,
+            );
+          }
+        case StockTarget(:final batch):
+          final res = await showStockTakeSheet(
+            context,
+            code: value,
+            batch: batch,
+          );
+          if (res != null && mounted) {
+            setState(() => _session.insert(0, res));
+            showMxSnack(
+              context,
+              '${res.quantity} ${res.batch.unitLabel} ${res.batch.itemName} tercatat.',
+              tone: Tone.ok,
+            );
+          }
       }
     } catch (e) {
-      HapticFeedback.heavyImpact();
-      if (mounted) setState(() => _error = '$e');
+      _fail(e);
     } finally {
       // Lembar ditutup: QR yang masih di bingkai harus diarahkan ulang dulu.
       _lastSeen = _now();
@@ -304,7 +336,7 @@ class _TopBar extends StatelessWidget {
           const SizedBox(width: Sp.xs),
           Expanded(
             child: Text(
-              'Scan barang',
+              'Scan barang & aset',
               style: context.text.titleMedium?.copyWith(
                 color: Colors.white,
                 fontWeight: FontWeight.w700,
@@ -378,11 +410,11 @@ class _QuickToggle extends StatelessWidget {
   final ValueChanged<bool> onChanged;
 
   static const _help =
-      'Saat aktif, setiap QR yang terbaca langsung mengurangi stok 1 unit '
+      'Saat aktif, setiap QR barang yang terbaca langsung mengurangi stok 1 unit '
       'dengan catatan "Scan Cepat", tanpa layar konfirmasi. Cocok untuk '
       'mengambil banyak barang. Untuk mengambil 1 lagi dari barang yang sama, '
       'jauhkan kamera lalu arahkan kembali. Salah scan bisa dibatalkan dalam '
-      '10 menit.';
+      '10 menit. QR aset tidak terpengaruh: tetap membuka catatan perawatan.';
 
   @override
   Widget build(BuildContext context) {
@@ -499,8 +531,8 @@ class _BottomPanel extends StatelessWidget {
               busy
                   ? 'Membaca label…'
                   : quick
-                  ? 'Arahkan kamera ke QR pada label barang. Setiap QR yang terbaca langsung mengurangi stok 1 unit.'
-                  : 'Arahkan kamera ke QR pada label barang. Setelah terbaca, periksa jumlah lalu ambil.',
+                  ? 'Arahkan kamera ke QR label. Barang stok langsung berkurang 1 unit, aset membuka catatan perawatan.'
+                  : 'Arahkan kamera ke QR label. Barang stok membuka pengambilan, aset membuka catatan perawatan.',
               style: context.text.bodyMedium?.copyWith(color: c.inkMuted),
             )
           else ...[

@@ -145,7 +145,7 @@ void main() {
 
     testWidgets('tiga pilihan muncul: ambil barang, absen, scan KTP', (tester) async {
       await open(tester, null, (_) {});
-      expect(find.text('Ambil barang'), findsOneWidget);
+      expect(find.text('Barang & aset'), findsOneWidget);
       expect(find.text('Absen'), findsOneWidget);
       expect(find.text('Scan KTP pasien'), findsOneWidget);
       expect(find.byIcon(Icons.close_rounded), findsOneWidget);
@@ -177,13 +177,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(closed, isTrue);
       expect(got, isNull);
-      expect(find.text('Ambil barang'), findsNothing);
+      expect(find.text('Barang & aset'), findsNothing);
     });
 
     testWidgets('dibuka tanpa seret (pembaca layar): menu tetap terbuka untuk diketuk', (tester) async {
       QuickCameraAction? got;
       await open(tester, null, (a) => got = a);
-      await tester.tap(find.text('Ambil barang'));
+      await tester.tap(find.text('Barang & aset'));
       await tester.pumpAndSettle();
       expect(got, QuickCameraAction.stock);
     });

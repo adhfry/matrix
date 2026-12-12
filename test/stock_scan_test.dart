@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +8,7 @@ import 'package:matrix/app/theme/app_theme.dart';
 import 'package:matrix/core/api/api_client.dart';
 import 'package:matrix/core/storage/secure_store.dart';
 import 'package:matrix/features/stock/data/stock_repository.dart';
+import 'package:matrix/features/stock/ui/checklist_sheet.dart';
 import 'package:matrix/features/stock/ui/scan_brackets.dart';
 import 'package:matrix/features/stock/ui/stock_history_screen.dart';
 import 'package:matrix/features/stock/ui/stock_scan_screen.dart';
@@ -23,16 +26,131 @@ StockBatchInfo _batch({int remaining = 5, bool expired = false}) =>
       'item': {'name': 'Reagen HIV Rapid', 'code': 'HIV-01', 'unit': 'Test'},
     });
 
+AssetInfo _asset(String code) => AssetInfo.fromJson({
+  'code': code,
+  'name': 'AC (Pendingin Ruangan)',
+  'category_label': 'Sarana Prasarana Gedung',
+  'location': 'Ruang Sampling',
+  'status_label': 'Aktif',
+  'serial_number': null,
+  'last_maintenance': {
+    'type_label': 'Kalibrasi',
+    'date': '2026-12-01',
+    'user': 'Uji',
+  },
+});
+
+Map<String, dynamic> _log({required bool ok, bool resolved = false}) => {
+  'id': 7,
+  'user': 'Uji',
+  'date': '2026-12-12',
+  'time': '08:05',
+  'has_issue': !ok,
+  'resolved': resolved,
+  'answers': [
+    {
+      'key': 'air',
+      'label': 'Kejernihan dan kebersihan air',
+      'text': ok ? 'Bersih' : 'Kotor',
+      'ok': ok,
+    },
+  ],
+};
+
+/// KOLAM = pilihan, GENSET = butir lama waktu.
+AssetInfo _facility(
+  String code, {
+  String status = 'pending',
+  Map<String, dynamic>? done,
+  Map<String, dynamic>? issue,
+}) => AssetInfo.fromJson({
+  'code': code,
+  'name': code.startsWith('GENSET') ? 'Genset Utama' : 'Kolam Kantor',
+  'location': 'Halaman',
+  'checklist': {
+    'status': status,
+    'schedule_text': 'Setiap hari',
+    'followup_title': 'Tindakan Pembersihan Kolam',
+    'opens_at': null,
+    'items': [
+      if (code.startsWith('GENSET'))
+        {'key': 'durasi', 'label': 'Pemanasan mesin', 'type': 'duration'}
+      else
+        {
+          'key': 'air',
+          'label': 'Kejernihan dan kebersihan air',
+          'type': 'choice',
+          'options': [
+            {'value': 'baik', 'label': 'Bersih', 'ok': true},
+            {'value': 'buruk', 'label': 'Kotor', 'ok': false},
+          ],
+        },
+    ],
+    'done': done,
+    'open_issue': issue,
+  },
+});
+
 class _FakeRepo extends StockRepository {
   _FakeRepo() : super(ApiClient(SecureStore()));
   final takes = <(int, String?, bool)>[];
   final undone = <int>[];
-  final verified = <String>[];
+  final scanned = <String>[];
+  final maintained = <(String, String, String)>[];
+  final checks = <(String, Map<String, String>, String)>[];
+  final followups = <(int, String, bool)>[];
+  AssetInfo? facility;
 
   @override
-  Future<StockBatchInfo> verify(String code) async {
-    verified.add(code);
-    return _batch();
+  Future<ChecklistSaved> submitChecklist(
+    String code, {
+    required Map<String, String> answers,
+    String notes = '',
+    File? photo,
+  }) async {
+    checks.add((code, answers, notes));
+    final ok = answers['air'] != 'buruk';
+    final log = _log(ok: ok);
+    return (
+      asset: _facility(
+        code,
+        status: 'done',
+        done: log,
+        issue: ok ? null : log,
+      ),
+      message: 'Checklist $code tersimpan.',
+    );
+  }
+
+  @override
+  Future<ChecklistSaved> sendFollowup(
+    int logId, {
+    required String notes,
+    required bool resolved,
+    File? photo,
+  }) async {
+    followups.add((logId, notes, resolved));
+    return (asset: _facility('KOLAM-01'), message: 'Tindak lanjut tersimpan.');
+  }
+
+  @override
+  Future<ScanTarget> scan(String code) async {
+    scanned.add(code);
+    if (facility != null) return AssetTarget(facility!);
+    return code.startsWith('AC-')
+        ? AssetTarget(_asset(code))
+        : StockTarget(_batch());
+  }
+
+  @override
+  Future<AssetInfo> recordMaintenance(
+    String code, {
+    required String type,
+    required DateTime date,
+    required String text,
+  }) async {
+    maintained.add((code, type, text));
+    return _asset(code);
   }
 
   @override
@@ -42,6 +160,9 @@ class _FakeRepo extends StockRepository {
     String? notes,
     bool quick = false,
   }) async {
+    if (code.startsWith('AC-') || facility != null) {
+      throw ApiException('Ini label aset.', code: 'asset_label');
+    }
     takes.add((quantity, notes, quick));
     return StockTakeResult(
       transactionId: 9 + takes.length,
@@ -65,6 +186,11 @@ class _Store extends SecureStore {
   Future<bool> quickScan() async => quick;
   @override
   Future<void> setQuickScan(bool v) async => quick = v;
+  DateTime? start;
+  @override
+  Future<DateTime?> checklistStart(String code) async => start;
+  @override
+  Future<void> setChecklistStart(String code, DateTime? at) async => start = at;
 }
 
 BarcodeCapture _capture(String code) => BarcodeCapture(
@@ -148,6 +274,106 @@ void main() {
       expect(repo.takes.single, (2, 'Pemeriksaan VCT', false));
     },
   );
+
+  group('checklist fasilitas', () {
+    late _FakeRepo repo;
+    late _Store store;
+
+    Future<void> pumpChecklist(WidgetTester tester, AssetInfo asset) async {
+      // Layar HP kecil: isian tidak boleh melebar keluar.
+      tester.view.physicalSize = const Size(360, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      repo = _FakeRepo();
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            stockRepositoryProvider.overrideWithValue(repo),
+            secureStoreProvider.overrideWithValue(store),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(body: ChecklistSheet(asset: asset)),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> press(WidgetTester tester, String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(text));
+      await tester.pump();
+    }
+
+    setUp(() => store = _Store(false));
+
+    testWidgets('semua butir wajib; Kotor langsung menawarkan tindak lanjut', (
+      tester,
+    ) async {
+      await pumpChecklist(tester, _facility('KOLAM-01'));
+      expect(find.text('Belum dikerjakan'), findsOneWidget);
+      await press(tester, 'Simpan checklist');
+      expect(
+        find.text('Pilih kondisi untuk: Kejernihan dan kebersihan air.'),
+        findsOneWidget,
+      );
+      expect(repo.checks, isEmpty);
+
+      await press(tester, 'Kotor');
+      await press(tester, 'Simpan checklist');
+      await tester.pumpAndSettle();
+      expect(repo.checks.single.$1, 'KOLAM-01');
+      expect(repo.checks.single.$2, {'air': 'buruk'});
+      expect(
+        find.text('Sudah dikerjakan oleh Uji pukul 08.05'),
+        findsOneWidget,
+      );
+      expect(find.text('Tindakan Pembersihan Kolam'), findsOneWidget);
+
+      await press(tester, 'Simpan tindak lanjut');
+      expect(find.text('Tuliskan tindakan yang dilakukan.'), findsOneWidget);
+      await tester.enterText(find.byType(TextField), 'Kolam dikuras');
+      await press(tester, 'Simpan tindak lanjut');
+      await tester.pumpAndSettle();
+      expect(repo.followups, [(7, 'Kolam dikuras', true)]);
+    });
+
+    testWidgets('sudah dikerjakan tanpa temuan: hanya catatan tambahan', (
+      tester,
+    ) async {
+      await pumpChecklist(
+        tester,
+        _facility('KOLAM-01', status: 'done', done: _log(ok: true)),
+      );
+      expect(find.text('Simpan checklist'), findsNothing);
+      expect(find.text('Masalah sudah selesai ditangani'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'Air ditambah');
+      await press(tester, 'Simpan tindak lanjut');
+      await tester.pumpAndSettle();
+      expect(repo.followups, [(7, 'Air ditambah', false)]);
+    });
+
+    testWidgets('hitungan genset diteruskan saat lembar dibuka lagi', (
+      tester,
+    ) async {
+      store.start = DateTime.now().subtract(const Duration(minutes: 12));
+      await pumpChecklist(tester, _facility('GENSET-01', status: 'optional'));
+      expect(find.text('Di luar jadwal rutin (insidentil)'), findsOneWidget);
+      await press(tester, 'Simpan checklist');
+      expect(
+        find.text('Hentikan dulu hitungan waktu pemanasan.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.textContaining('Berhenti 12:'));
+      await tester.pump();
+      expect(store.start, isNull);
+      await press(tester, 'Simpan checklist');
+      await tester.pumpAndSettle();
+      expect(repo.checks.single.$2, {'durasi': '12'});
+    });
+  });
 
   testWidgets('lembar ambil: batch kedaluwarsa diberi peringatan', (
     tester,
@@ -298,7 +524,7 @@ void main() {
       await pumpScreen(tester, quick: false);
       detect(_capture('qr-b'));
       await tester.pumpAndSettle();
-      expect(repo.verified, ['qr-b']);
+      expect(repo.scanned, ['qr-b']);
       expect(repo.takes, isEmpty);
       expect(find.text('Ambil 1 Test'), findsOneWidget);
 
@@ -306,6 +532,62 @@ void main() {
       await tester.pumpAndSettle();
       expect(repo.takes, [(1, null, false)]);
       expect(find.text('Diambil di sesi ini: 1 unit'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    for (final quick in [false, true]) {
+      testWidgets(
+        'QR aset membuka catatan perawatan, stok tidak berkurang (Scan Cepat: $quick)',
+        (tester) async {
+          await pumpScreen(tester, quick: quick);
+          detect(_capture('AC-02'));
+          await tester.pumpAndSettle();
+          expect(find.text('AC (Pendingin Ruangan)'), findsOneWidget);
+          expect(find.text('Ruang Sampling'), findsOneWidget);
+          expect(
+            find.text('1 Des 2026, kalibrasi, oleh Uji'),
+            findsOneWidget,
+          );
+
+          // Tanpa keterangan: belum dikirim.
+          await tester.ensureVisible(find.text('Simpan catatan'));
+          await tester.tap(find.text('Simpan catatan'));
+          await tester.pump();
+          expect(
+            find.text('Tuliskan pekerjaan yang dilakukan.'),
+            findsOneWidget,
+          );
+          expect(repo.maintained, isEmpty);
+
+          await tester.tap(find.text('Perbaikan'));
+          await tester.enterText(find.byType(TextField), 'Ganti kapasitor');
+          await tester.ensureVisible(find.text('Simpan catatan'));
+          await tester.tap(find.text('Simpan catatan'));
+          await tester.pumpAndSettle();
+          expect(repo.maintained, [('AC-02', 'repair', 'Ganti kapasitor')]);
+          expect(repo.takes, isEmpty);
+          expect(find.text('Perawatan AC-02 tercatat.'), findsOneWidget);
+          await tester.pump(const Duration(seconds: 5));
+        },
+      );
+    }
+
+    testWidgets('QR fasilitas membuka checklist walau Scan Cepat aktif', (
+      tester,
+    ) async {
+      await pumpScreen(tester, quick: true);
+      repo.facility = _facility('KOLAM-01');
+      detect(_capture('https://contoh.test/scan/asset/KOLAM-01'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Bersih'));
+      await tester.pump();
+      await tester.ensureVisible(find.text('Simpan checklist'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Simpan checklist'));
+      await tester.pumpAndSettle();
+      expect(repo.takes, isEmpty);
+      expect(repo.checks.single.$2, {'air': 'baik'});
+      expect(find.text('Checklist KOLAM-01 tersimpan.'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
     });
 

@@ -100,6 +100,12 @@ class SecureStore {
   Future<bool> quickScan() async => await _read('quick_scan') == 'true';
   Future<void> setQuickScan(bool v) => _s.write(key: 'quick_scan', value: '$v');
 
+  /// Waktu mulai pemanasan mesin pada checklist aset [code]; null = tidak sedang dihitung.
+  Future<DateTime?> checklistStart(String code) async =>
+      DateTime.tryParse(await _read('checklist_start_$code') ?? '');
+  Future<void> setChecklistStart(String code, DateTime? at) =>
+      _s.write(key: 'checklist_start_$code', value: at?.toIso8601String());
+
   /// Pengenalan MATRIX v2 sudah dilihat di HP ini (tidak ikut terhapus saat keluar).
   Future<bool> onboarded() async => await _read('onboarded_v2') == '1';
   Future<void> setOnboarded() => _s.write(key: 'onboarded_v2', value: '1');

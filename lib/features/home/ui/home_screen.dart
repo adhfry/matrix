@@ -1053,8 +1053,8 @@ class _Services extends ConsumerWidget {
               ),
               _ServiceTile(
                 glyph: MxGlyph.barang,
-                title: 'Ambil barang',
-                subtitle: 'Scan QR reagen',
+                title: 'Barang & aset',
+                subtitle: 'Scan QR label',
                 hue: h.orange,
                 onTap: () => push(const StockScanScreen()),
               ),
