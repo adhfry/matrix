@@ -58,38 +58,58 @@ Map<String, dynamic> _log({required bool ok, bool resolved = false}) => {
   ],
 };
 
-/// KOLAM = pilihan, GENSET = butir lama waktu.
+/// KOLAM = pilihan (aksi 1), GENSET = butir lama waktu (aksi 2).
+int _actionId(String code) => code.startsWith('GENSET') ? 2 : 1;
+
+Map<String, dynamic> _action(
+  String code, {
+  String status = 'pending',
+  Map<String, dynamic>? done,
+  Map<String, dynamic>? issue,
+}) => {
+  'id': _actionId(code),
+  'name': code.startsWith('GENSET') ? 'Pemanasan Genset' : 'Cek Air Kolam',
+  'status': status,
+  'schedule_type': 'daily',
+  'schedule_text': 'Setiap hari',
+  'followup_title': 'Tindakan Pembersihan Kolam',
+  'window_start': null,
+  'period': {'due': status != 'optional'},
+  'open_to_all': true,
+  'can_do': true,
+  'can_check': ['pending', 'optional', 'needed'].contains(status),
+  'executors': [
+    if (done != null) {'id': 9, 'name': 'Uji', 'role': 'executor'},
+  ],
+  'items': [
+    if (code.startsWith('GENSET'))
+      {'key': 'durasi', 'label': 'Pemanasan mesin', 'type': 'duration'}
+    else
+      {
+        'key': 'air',
+        'label': 'Kejernihan dan kebersihan air',
+        'type': 'choice',
+        'options': [
+          {'value': 'baik', 'label': 'Bersih', 'ok': true},
+          {'value': 'buruk', 'label': 'Kotor', 'ok': false},
+        ],
+      },
+  ],
+  'done': done,
+  'open_issue': issue,
+};
+
 AssetInfo _facility(
   String code, {
   String status = 'pending',
   Map<String, dynamic>? done,
   Map<String, dynamic>? issue,
+  List<Map<String, dynamic>> more = const [],
 }) => AssetInfo.fromJson({
   'code': code,
   'name': code.startsWith('GENSET') ? 'Genset Utama' : 'Kolam Kantor',
   'location': 'Halaman',
-  'checklist': {
-    'status': status,
-    'schedule_text': 'Setiap hari',
-    'followup_title': 'Tindakan Pembersihan Kolam',
-    'opens_at': null,
-    'items': [
-      if (code.startsWith('GENSET'))
-        {'key': 'durasi', 'label': 'Pemanasan mesin', 'type': 'duration'}
-      else
-        {
-          'key': 'air',
-          'label': 'Kejernihan dan kebersihan air',
-          'type': 'choice',
-          'options': [
-            {'value': 'baik', 'label': 'Bersih', 'ok': true},
-            {'value': 'buruk', 'label': 'Kotor', 'ok': false},
-          ],
-        },
-    ],
-    'done': done,
-    'open_issue': issue,
-  },
+  'actions': [_action(code, status: status, done: done, issue: issue), ...more],
 });
 
 class _FakeRepo extends StockRepository {
@@ -98,7 +118,8 @@ class _FakeRepo extends StockRepository {
   final undone = <int>[];
   final scanned = <String>[];
   final maintained = <(String, String, String)>[];
-  final checks = <(String, Map<String, String>, String)>[];
+  final checks = <(int, Map<String, String>, String)>[];
+  final joins = <int>[];
   final followups = <(int, String, bool)>[];
   AssetInfo? facility;
   ChecklistToday today = const ChecklistToday([]);
@@ -112,18 +133,26 @@ class _FakeRepo extends StockRepository {
 
   @override
   Future<ChecklistSaved> submitChecklist(
-    String code, {
+    int actionId, {
     required Map<String, String> answers,
     String notes = '',
+    List<int> coExecutors = const [],
     File? photo,
   }) async {
-    checks.add((code, answers, notes));
+    checks.add((actionId, answers, notes));
     final ok = answers['air'] != 'buruk';
     final log = _log(ok: ok);
+    final code = actionId == 2 ? 'GENSET-01' : 'KOLAM-01';
     return (
       asset: _facility(code, status: 'done', done: log, issue: ok ? null : log),
-      message: 'Checklist $code tersimpan.',
+      message: 'Aksi $code tersimpan.',
     );
+  }
+
+  @override
+  Future<ChecklistSaved> joinChecklist(int logId) async {
+    joins.add(logId);
+    return (asset: _facility('KOLAM-01'), message: 'Anda tercatat ikut.');
   }
 
   @override
@@ -318,7 +347,7 @@ void main() {
     ) async {
       await pumpChecklist(tester, _facility('KOLAM-01'));
       expect(find.text('Belum dikerjakan'), findsOneWidget);
-      await press(tester, 'Simpan checklist');
+      await press(tester, 'Simpan');
       expect(
         find.text('Pilih kondisi untuk: Kejernihan dan kebersihan air.'),
         findsOneWidget,
@@ -326,9 +355,9 @@ void main() {
       expect(repo.checks, isEmpty);
 
       await press(tester, 'Kotor');
-      await press(tester, 'Simpan checklist');
+      await press(tester, 'Simpan');
       await tester.pumpAndSettle();
-      expect(repo.checks.single.$1, 'KOLAM-01');
+      expect(repo.checks.single.$1, 1);
       expect(repo.checks.single.$2, {'air': 'buruk'});
       expect(
         find.text('Sudah dikerjakan oleh Uji pukul 08.05'),
@@ -351,7 +380,7 @@ void main() {
         tester,
         _facility('KOLAM-01', status: 'done', done: _log(ok: true)),
       );
-      expect(find.text('Simpan checklist'), findsNothing);
+      expect(find.text('Simpan'), findsNothing);
       expect(find.text('Masalah sudah selesai ditangani'), findsNothing);
       await tester.enterText(find.byType(TextField), 'Air ditambah');
       await press(tester, 'Simpan tindak lanjut');
@@ -395,7 +424,7 @@ void main() {
 
       await tester.tap(find.text('Belum dikerjakan'));
       await tester.pumpAndSettle();
-      expect(find.text('Jadwal wajib: Setiap hari'), findsOneWidget);
+      expect(find.text('Jadwal: Setiap hari'), findsOneWidget);
 
       // Lembar ditutup: daftar dimuat ulang supaya nama pengerja terbaru tampil.
       final loads = repo.todayLoads;
@@ -410,7 +439,7 @@ void main() {
       store.start = DateTime.now().subtract(const Duration(minutes: 12));
       await pumpChecklist(tester, _facility('GENSET-01', status: 'optional'));
       expect(find.text('Di luar jadwal rutin (insidentil)'), findsOneWidget);
-      await press(tester, 'Simpan checklist');
+      await press(tester, 'Simpan');
       expect(
         find.text('Hentikan dulu hitungan waktu pemanasan.'),
         findsOneWidget,
@@ -418,9 +447,37 @@ void main() {
       await tester.tap(find.textContaining('Berhenti 12:'));
       await tester.pump();
       expect(store.start, isNull);
-      await press(tester, 'Simpan checklist');
+      await press(tester, 'Simpan');
       await tester.pumpAndSettle();
       expect(repo.checks.single.$2, {'durasi': '12'});
+    });
+
+    testWidgets('beberapa aksi: pilih dulu; aksi bersama bisa diikuti', (
+      tester,
+    ) async {
+      final bersih = {
+        ..._action('KOLAM-01', status: 'done', done: _log(ok: true)),
+        'id': 5,
+        'name': 'Pengurasan Kolam',
+        'schedule_type': 'incidental',
+        'schedule_text': 'Sewaktu-waktu, bila dibutuhkan',
+        'allow_collaborative': true,
+        'can_join': true,
+        'can_check': false,
+      };
+      await pumpChecklist(tester, _facility('KOLAM-01', more: [bersih]));
+      expect(find.text('Pilih aksi'), findsOneWidget);
+      expect(find.text('Cek Air Kolam'), findsOneWidget);
+
+      await press(tester, 'Pengurasan Kolam');
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Sudah dikerjakan oleh Uji pukul 08.05'),
+        findsOneWidget,
+      );
+      await press(tester, 'Saya ikut mengerjakan');
+      await tester.pumpAndSettle();
+      expect(repo.joins, [7]);
     });
   });
 
@@ -627,13 +684,13 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Bersih'));
       await tester.pump();
-      await tester.ensureVisible(find.text('Simpan checklist'));
+      await tester.ensureVisible(find.text('Simpan'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Simpan checklist'));
+      await tester.tap(find.text('Simpan'));
       await tester.pumpAndSettle();
       expect(repo.takes, isEmpty);
       expect(repo.checks.single.$2, {'air': 'baik'});
-      expect(find.text('Checklist KOLAM-01 tersimpan.'), findsOneWidget);
+      expect(find.text('Aksi KOLAM-01 tersimpan.'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
     });
 
