@@ -1225,7 +1225,7 @@ class _ChecklistToday extends ConsumerWidget {
     return Padding(
       padding: const EdgeInsets.only(top: Sp.lg),
       child: MxCard(
-        semanticLabel: 'Checklist fasilitas hari ini: $title, $detail.',
+        semanticLabel: 'Aksi aset hari ini: $title, $detail.',
         onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const ChecklistTodayScreen()),
         ),
@@ -1247,7 +1247,7 @@ class _ChecklistToday extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Checklist fasilitas hari ini',
+                    'Aksi aset hari ini',
                     style: context.text.labelSmall?.copyWith(color: c.inkMuted),
                   ),
                   Text(title, style: context.text.titleSmall),

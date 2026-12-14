@@ -136,33 +136,82 @@ class ChecklistLogInfo {
   }
 }
 
-/// Keadaan checklist harian satu fasilitas saat ini (jam mengikuti server).
+/// "Ahda", "Ahda dan Rafi", "Ahda, Rafi, dan Joni".
+String joinNames(List<String> n) => switch (n.length) {
+  0 => '',
+  1 => n.first,
+  2 => '${n[0]} dan ${n[1]}',
+  _ => '${n.sublist(0, n.length - 1).join(', ')}, dan ${n.last}',
+};
+
+class PersonInfo {
+  const PersonInfo(this.id, this.name);
+  final int id;
+  final String name;
+}
+
+/// Satu aksi aset pada periode berjalan (jadwal & status dari server).
+/// Satu aset bisa punya beberapa aksi, mis. pagar: buka pagi & kunci malam.
 class ChecklistInfo {
   const ChecklistInfo({
+    required this.id,
+    required this.name,
     required this.status,
     required this.scheduleText,
     required this.followupTitle,
     required this.items,
-    this.opensAt,
+    this.incidental = false,
+    this.due = false,
+    this.windowStart,
     this.done,
     this.openIssue,
+    this.late = false,
+    this.executors = const [],
+    this.collaborative = false,
+    this.openToAll = true,
+    this.assignees = const [],
+    this.canCheck = false,
+    this.canDo = true,
+    this.canJoin = false,
+    this.viewerDone = false,
   });
 
-  /// pending | optional | waiting | done
+  final int id;
+  final String name;
+
+  /// pending | needed | optional | waiting | done
   final String status;
   final String scheduleText;
   final String followupTitle;
   final List<ChecklistItemInfo> items;
-  final String? opensAt;
+  final bool incidental;
+
+  /// Wajib pada periode berjalan (bukan sewaktu-waktu / di luar jadwal).
+  final bool due;
+  final String? windowStart;
   final ChecklistLogInfo? done;
   final ChecklistLogInfo? openIssue;
+  final bool late;
+  final List<String> executors;
+  final bool collaborative;
+  final bool openToAll;
+  final List<PersonInfo> assignees;
+  final bool canCheck;
+  final bool canDo;
 
-  bool get canCheck => status == 'pending' || status == 'optional';
+  /// Aksi bersama sudah dikerjakan rekan: pegawai ini bisa menandai ikut.
+  final bool canJoin;
+  final bool viewerDone;
 
   String get statusText => switch (status) {
-    'done' => 'Sudah dikerjakan oleh ${done?.user} pukul ${done?.time}',
-    'waiting' => 'Dibuka pukul ${opensAt?.replaceFirst(':', '.')} WIB',
-    'optional' => 'Di luar jadwal rutin (insidentil)',
+    'done' =>
+      'Sudah dikerjakan oleh ${executors.isEmpty ? done?.user : joinNames(executors)} pukul ${done?.time}${late ? ' (terlambat)' : ''}',
+    'waiting' => 'Dibuka pukul ${windowStart?.replaceFirst(':', '.')} WIB',
+    'needed' => 'Dibutuhkan: ada temuan yang belum ditangani',
+    'optional' =>
+      incidental
+          ? 'Dikerjakan bila dibutuhkan'
+          : 'Di luar jadwal rutin (insidentil)',
     _ => 'Belum dikerjakan',
   };
 
@@ -171,10 +220,26 @@ class ChecklistInfo {
     final status = J.s(j['status']);
     if (status == null) return null;
     return ChecklistInfo(
+      id: J.i(j['id']),
+      name: J.s(j['name']) ?? 'Aksi',
       status: status,
       scheduleText: J.s(j['schedule_text']) ?? '-',
       followupTitle: J.s(j['followup_title']) ?? 'Tindak lanjut',
-      opensAt: J.s(j['opens_at']),
+      incidental: J.s(j['schedule_type']) == 'incidental',
+      due: J.b(J.m(j['period'])['due']),
+      windowStart: J.s(j['window_start']),
+      late: J.b(j['late']),
+      executors: [for (final e in J.l(j['executors'])) ?J.s(e['name'])],
+      collaborative: J.b(j['allow_collaborative']),
+      openToAll: J.b(j['open_to_all']),
+      assignees: [
+        for (final p in J.l(j['assignees']))
+          PersonInfo(J.i(p['id']), J.s(p['name']) ?? '-'),
+      ],
+      canCheck: J.b(j['can_check']),
+      canDo: J.b(j['can_do']),
+      canJoin: J.b(j['can_join']),
+      viewerDone: J.b(j['viewer_done']),
       items: [
         for (final i in J.l(j['items']))
           ChecklistItemInfo(
@@ -208,7 +273,7 @@ class AssetInfo {
     required this.statusLabel,
     this.serialNumber,
     this.lastMaintenance,
-    this.checklist,
+    this.actions = const [],
   });
 
   final String code;
@@ -219,8 +284,10 @@ class AssetInfo {
   final String? serialNumber;
   final AssetMaintenance? lastMaintenance;
 
-  /// Null bila aset tidak memakai checklist harian.
-  final ChecklistInfo? checklist;
+  /// Aksi QR aset ini; kosong bila aset cukup dicatat perawatannya.
+  final List<ChecklistInfo> actions;
+
+  ChecklistInfo? action(int id) => actions.where((a) => a.id == id).firstOrNull;
 
   factory AssetInfo.fromJson(Map<String, dynamic> j) {
     final last = J.m(j['last_maintenance']);
@@ -232,7 +299,7 @@ class AssetInfo {
       location: J.s(j['location']) ?? '-',
       statusLabel: J.s(j['status_label']) ?? '-',
       serialNumber: J.s(j['serial_number']),
-      checklist: ChecklistInfo.parse(j['checklist']),
+      actions: [for (final a in J.l(j['actions'])) ?ChecklistInfo.parse(a)],
       lastMaintenance: date == null
           ? null
           : AssetMaintenance(
@@ -327,23 +394,27 @@ class StockHistory {
   final List<StockHistoryItem> items;
 }
 
-/// Semua titik fasilitas berchecklist hari ini, urutan dari server:
-/// belum dikerjakan dulu, lalu menunggu jam buka, insidentil, selesai.
+typedef ActionRow = ({AssetInfo asset, ChecklistInfo action});
+
+/// Semua aksi aset hari ini, urutan aset dari server (paling mendesak dulu).
 class ChecklistToday {
   const ChecklistToday(this.facilities);
   final List<AssetInfo> facilities;
 
-  Iterable<AssetInfo> get _rows => facilities.where((a) => a.checklist != null);
-  int get pending =>
-      _rows.where((a) => a.checklist!.status == 'pending').length;
-  int get waiting =>
-      _rows.where((a) => a.checklist!.status == 'waiting').length;
-  int get done => _rows.where((a) => a.checklist!.status == 'done').length;
+  List<ActionRow> get rows => [
+    for (final f in facilities)
+      for (final a in f.actions) (asset: f, action: a),
+  ];
+  Iterable<ChecklistInfo> get _due =>
+      rows.map((r) => r.action).where((a) => a.due);
+  int get pending => _due.where((a) => a.status == 'pending').length;
+  int get waiting => _due.where((a) => a.status == 'waiting').length;
+  int get done => _due.where((a) => a.status == 'done').length;
 
-  /// Wajib hari ini = yang belum, yang menunggu jam buka, dan yang sudah.
+  /// Wajib periode ini = yang belum, yang menunggu jam buka, dan yang sudah.
   int get due => pending + waiting + done;
-  List<AssetInfo> get issues =>
-      _rows.where((a) => a.checklist!.openIssue != null).toList();
+  List<ActionRow> get issues =>
+      rows.where((r) => r.action.openIssue != null).toList();
 }
 
 class StockRepository {
@@ -385,14 +456,26 @@ class StockRepository {
   }
 
   Future<ChecklistSaved> submitChecklist(
-    String code, {
+    int actionId, {
     required Map<String, String> answers,
     String notes = '',
+    List<int> coExecutors = const [],
     File? photo,
-  }) => _saveChecklist('assets/${Uri.encodeComponent(code)}', {
+  }) => _saveChecklist('actions/$actionId', {
     for (final a in answers.entries) 'answers[${a.key}]': a.value,
     if (notes.isNotEmpty) 'notes': notes,
+    for (final (i, id) in coExecutors.indexed) 'co_executor_ids[$i]': '$id',
   }, photo);
+
+  /// Ikut mengerjakan aksi bersama yang sudah disimpan rekan.
+  Future<ChecklistSaved> joinChecklist(int logId) =>
+      _saveChecklist('logs/$logId/join', const {}, null);
+
+  /// Pegawai aktif untuk pilihan rekan kerja.
+  Future<List<PersonInfo>> people() async => [
+    for (final p in J.l(await _api.get('$_p/checklists/people')))
+      PersonInfo(J.i(p['id']), J.s(p['name']) ?? '-'),
+  ];
 
   Future<ChecklistSaved> sendFollowup(
     int logId, {

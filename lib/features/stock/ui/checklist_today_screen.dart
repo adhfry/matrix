@@ -12,8 +12,12 @@ import 'checklist_sheet.dart';
 class ChecklistTodayScreen extends ConsumerWidget {
   const ChecklistTodayScreen({super.key});
 
-  Future<void> _open(BuildContext context, WidgetRef ref, AssetInfo a) async {
-    final message = await showChecklistSheet(context, asset: a);
+  Future<void> _open(BuildContext context, WidgetRef ref, ActionRow r) async {
+    final message = await showChecklistSheet(
+      context,
+      asset: r.asset,
+      actionId: r.action.id,
+    );
     ref.invalidate(checklistTodayProvider);
     if (message != null && context.mounted) {
       showMxSnack(context, message, tone: Tone.ok);
@@ -34,9 +38,9 @@ class ChecklistTodayScreen extends ConsumerWidget {
         data: (t) => t.facilities.isEmpty
             ? StateView.empty(
                 icon: Icons.checklist_rounded,
-                title: 'Belum ada fasilitas dengan checklist harian',
+                title: 'Belum ada aset dengan aksi QR',
                 message:
-                    'Fasilitas akan tampil di sini setelah diberi checklist harian di SiLAKES.',
+                    'Aset akan tampil di sini setelah diberi aksi di Daftar Aset SiLAKES.',
               )
             : RefreshIndicator(
                 onRefresh: () async => ref.invalidate(checklistTodayProvider),
@@ -55,17 +59,13 @@ class ChecklistTodayScreen extends ConsumerWidget {
                         'Perlu tindak lanjut',
                         subtitle: 'Temuan yang belum dinyatakan selesai.',
                       ),
-                      for (final a in t.issues)
-                        _IssueRow(
-                          asset: a,
-                          onTap: () => _open(context, ref, a),
-                        ),
+                      for (final r in t.issues)
+                        _IssueRow(row: r, onTap: () => _open(context, ref, r)),
                     ],
                     const SizedBox(height: Sp.lg),
-                    const SectionTitle('Fasilitas'),
-                    for (final a in t.facilities)
-                      if (a.checklist != null)
-                        _Row(asset: a, onTap: () => _open(context, ref, a)),
+                    const SectionTitle('Aksi'),
+                    for (final r in t.rows)
+                      _Row(row: r, onTap: () => _open(context, ref, r)),
                   ],
                 ),
               ),
@@ -85,8 +85,7 @@ class _Summary extends StatelessWidget {
     final lines = [
       if (t.pending > 0) '${t.pending} belum dikerjakan',
       if (t.waiting > 0) '${t.waiting} dibuka nanti',
-      if (t.pending == 0 && t.waiting == 0)
-        'Semua checklist wajib sudah dikerjakan',
+      if (t.pending == 0 && t.waiting == 0) 'Semua aksi wajib sudah dikerjakan',
     ];
     return MxCard(
       child: Column(
@@ -101,7 +100,7 @@ class _Summary extends StatelessWidget {
           const SizedBox(height: Sp.sm),
           MxProgress(
             value: t.due == 0 ? 1 : t.done / t.due,
-            semanticLabel: 'Checklist wajib hari ini',
+            semanticLabel: 'Aksi wajib hari ini',
           ),
           const SizedBox(height: Sp.sm),
           Text(
@@ -115,36 +114,31 @@ class _Summary extends StatelessWidget {
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.asset, required this.onTap});
-  final AssetInfo asset;
+  const _Row({required this.row, required this.onTap});
+  final ActionRow row;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.mx;
-    final k = asset.checklist!;
-    final tone = switch (k.status) {
-      'done' => Tone.ok,
-      'pending' => Tone.alert,
-      _ => Tone.neutral,
-    };
+    final asset = row.asset;
+    final k = row.action;
+    final tone = actionTone(k);
     return Padding(
       padding: const EdgeInsets.only(bottom: Sp.sm),
       child: MxCard(
         onTap: onTap,
         padding: const EdgeInsets.symmetric(horizontal: Sp.lg, vertical: Sp.md),
-        semanticLabel: '${asset.name}, ${k.statusText}',
+        semanticLabel: '${k.name}, ${asset.name}, ${k.statusText}',
         child: Row(
           children: [
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(asset.name, style: context.text.titleSmall),
+                  Text(k.name, style: context.text.titleSmall),
                   Text(
-                    asset.location == '-'
-                        ? asset.code
-                        : '${asset.code}, ${asset.location}',
+                    '${asset.name} (${asset.code}) · ${k.scheduleText}',
                     style: context.text.bodySmall?.copyWith(color: c.inkMuted),
                   ),
                   const SizedBox(height: Sp.xs),
@@ -167,14 +161,15 @@ class _Row extends StatelessWidget {
 }
 
 class _IssueRow extends StatelessWidget {
-  const _IssueRow({required this.asset, required this.onTap});
-  final AssetInfo asset;
+  const _IssueRow({required this.row, required this.onTap});
+  final ActionRow row;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = context.mx;
-    final issue = asset.checklist!.openIssue!;
+    final asset = row.asset;
+    final issue = row.action.openIssue!;
     final found = issue.findings.isEmpty
         ? 'Ada temuan'
         : issue.findings.join(', ');

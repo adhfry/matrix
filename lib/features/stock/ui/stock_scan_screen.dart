@@ -190,7 +190,7 @@ class _StockScanScreenState extends ConsumerState<StockScanScreen>
       if (!mounted) return;
       setState(() => _loading = false);
       switch (target) {
-        case AssetTarget(:final asset) when asset.checklist != null:
+        case AssetTarget(:final asset) when asset.actions.isNotEmpty:
           final message = await showChecklistSheet(context, asset: asset);
           if (message != null && mounted) {
             showMxSnack(context, message, tone: Tone.ok);
