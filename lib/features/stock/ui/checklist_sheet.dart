@@ -46,6 +46,9 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
   final _answers = <String, String>{};
   List<PersonInfo> _co = [];
   final _minutes = TextEditingController();
+
+  /// Lama pengerjaan nyata untuk jurnal SKP; terisi perkiraan bawaan aksi, boleh diubah.
+  final _work = TextEditingController();
   final _notes = TextEditingController();
   bool _resolved = true;
   File? _photo;
@@ -77,6 +80,7 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
       _followup = !_c.canCheck;
       _answers.clear();
       _minutes.clear();
+      _work.text = _c.durationMinutes?.toString() ?? '';
       _notes.clear();
       _co = [];
       _photo = null;
@@ -90,6 +94,7 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
   void dispose() {
     _tick?.cancel();
     _minutes.dispose();
+    _work.dispose();
     _notes.dispose();
     super.dispose();
   }
@@ -164,6 +169,11 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
         return 'Pilih kondisi untuk: ${item.label}.';
       }
     }
+    final work = _work.text.trim();
+    final minutes = int.tryParse(work);
+    if (work.isNotEmpty && (minutes == null || minutes < 1 || minutes > 1440)) {
+      return 'Isi lama pengerjaan 1 sampai 1440 menit.';
+    }
     return null;
   }
 
@@ -195,6 +205,7 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
                   if (i.isDuration) i.key: _minutes.text.trim(),
               },
               notes: _notes.text.trim(),
+              durationMinutes: _work.text.trim(),
               photo: _photo,
             );
       if (!mounted) return;
@@ -503,6 +514,24 @@ class _ChecklistSheetState extends ConsumerState<ChecklistSheet> {
     final c = context.mx;
     final photo = _photo;
     return [
+      if (!_followup) ...[
+        TextField(
+          controller: _work,
+          keyboardType: TextInputType.number,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          maxLength: 4,
+          decoration: InputDecoration(
+            labelText: 'Lama pengerjaan (menit)',
+            suffixText: 'menit',
+            counterText: '',
+            helperText: _c.durationMinutes == null
+                ? 'Lama pengerjaan nyata, dicatat ke jurnal SKP.'
+                : 'Perkiraan ${_c.durationMinutes} menit. Ubah bila pengerjaan nyata lebih lama atau lebih singkat.',
+            helperMaxLines: 2,
+          ),
+        ),
+        const SizedBox(height: Sp.md),
+      ],
       TextField(
         controller: _notes,
         maxLength: 1000,

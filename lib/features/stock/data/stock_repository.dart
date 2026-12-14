@@ -174,10 +174,14 @@ class ChecklistInfo {
     this.canDo = true,
     this.canJoin = false,
     this.viewerDone = false,
+    this.durationMinutes,
   });
 
   final int id;
   final String name;
+
+  /// Perkiraan lama pengerjaan bawaan aksi (menit); mengisi awal kolom di form.
+  final int? durationMinutes;
 
   /// pending | needed | optional | waiting | done
   final String status;
@@ -240,6 +244,9 @@ class ChecklistInfo {
       canDo: J.b(j['can_do']),
       canJoin: J.b(j['can_join']),
       viewerDone: J.b(j['viewer_done']),
+      durationMinutes: j['duration_minutes'] == null
+          ? null
+          : J.i(j['duration_minutes']),
       items: [
         for (final i in J.l(j['items']))
           ChecklistItemInfo(
@@ -460,10 +467,12 @@ class StockRepository {
     required Map<String, String> answers,
     String notes = '',
     List<int> coExecutors = const [],
+    String durationMinutes = '',
     File? photo,
   }) => _saveChecklist('actions/$actionId', {
     for (final a in answers.entries) 'answers[${a.key}]': a.value,
     if (notes.isNotEmpty) 'notes': notes,
+    if (durationMinutes.isNotEmpty) 'duration_minutes': durationMinutes,
     for (final (i, id) in coExecutors.indexed) 'co_executor_ids[$i]': '$id',
   }, photo);
 
