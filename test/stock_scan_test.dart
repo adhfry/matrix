@@ -137,6 +137,7 @@ class _FakeRepo extends StockRepository {
     required Map<String, String> answers,
     String notes = '',
     List<int> coExecutors = const [],
+    String durationMinutes = '',
     File? photo,
   }) async {
     checks.add((actionId, answers, notes));
