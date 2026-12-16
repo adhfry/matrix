@@ -65,6 +65,89 @@ class AssetTarget extends ScanTarget {
   final AssetInfo asset;
 }
 
+/// QR ruangan (.../scan/ruang/RG01): daftar aset di ruangan itu.
+class RoomTarget extends ScanTarget {
+  const RoomTarget(this.room);
+  final RoomInfo room;
+}
+
+/// Keadaan satu aksi aset hari ini di daftar ruangan.
+class RoomActionInfo {
+  const RoomActionInfo({required this.name, required this.status, this.doneBy, this.hasIssue = false});
+  final String name;
+
+  /// pending | needed | optional | waiting | done
+  final String status;
+  final String? doneBy;
+  final bool hasIssue;
+
+  String get label => switch (status) {
+    'done' => 'Sudah dicek',
+    'pending' => 'Belum dicek',
+    'needed' => 'Perlu ditangani',
+    'optional' => 'Boleh dicek',
+    'waiting' => 'Belum waktunya',
+    _ => status,
+  };
+}
+
+class RoomAssetInfo {
+  const RoomAssetInfo({required this.code, required this.name, required this.category, required this.qrUrl, this.inRepair = false, this.actions = const []});
+  final String code;
+  final String name;
+  final String category;
+  final String qrUrl;
+  final bool inRepair;
+  final List<RoomActionInfo> actions;
+
+  /// Perlu dikerjakan hari ini (belum dicek atau ada temuan).
+  bool get needsWork => actions.any((a) => a.status == 'pending' || a.status == 'needed' || a.hasIssue);
+
+  factory RoomAssetInfo.fromJson(Map<String, dynamic> j) => RoomAssetInfo(
+    code: J.s(j['code']) ?? '-',
+    name: J.s(j['name']) ?? 'Aset',
+    category: J.s(j['category']) ?? '-',
+    qrUrl: J.s(j['qr_url']) ?? J.s(j['code']) ?? '',
+    inRepair: J.s(j['status']) == 'in_repair',
+    actions: [
+      for (final a in J.l(j['actions']))
+        RoomActionInfo(
+          name: J.s(a['name']) ?? 'Aksi',
+          status: J.s(a['status']) ?? '-',
+          doneBy: J.s(a['done_by']),
+          hasIssue: J.b(a['has_issue']),
+        ),
+    ],
+  );
+}
+
+class RoomInfo {
+  const RoomInfo({required this.code, required this.name, this.floor, this.assets = const [], this.pending = 0, this.issues = 0, this.assetsCount = 0});
+  final String code;
+  final String name;
+  final String? floor;
+  final List<RoomAssetInfo> assets;
+  final int pending;
+  final int issues;
+
+  /// Jumlah aset dari daftar ruangan (isi lengkap belum dimuat).
+  final int assetsCount;
+
+  factory RoomInfo.fromJson(Map<String, dynamic> j) {
+    final s = J.m(j['summary']);
+    final assets = J.l(j['assets']).map(RoomAssetInfo.fromJson).toList();
+    return RoomInfo(
+      code: J.s(j['code']) ?? '-',
+      name: J.s(j['name']) ?? 'Ruangan',
+      floor: J.s(j['floor']),
+      assets: assets,
+      pending: J.i(s['pending']),
+      issues: J.i(s['issues']),
+      assetsCount: j.containsKey('assets_count') ? J.i(j['assets_count']) : assets.length,
+    );
+  }
+}
+
 class AssetMaintenance {
   const AssetMaintenance({
     required this.typeLabel,
@@ -431,11 +514,25 @@ class StockRepository {
   final _rand = Random.secure();
 
   Future<ScanTarget> scan(String code) async {
-    final d = J.m(await _api.post('$_p/stock/scan', data: {'code': code}));
-    return J.s(d['type']) == 'asset'
-        ? AssetTarget(AssetInfo.fromJson(J.m(d['asset'])))
-        : StockTarget(StockBatchInfo.fromJson(J.m(d['batch'])));
+    // rooms: aplikasi ini mengenal QR ruangan (server memberi pesan khusus ke versi lama).
+    final d = J.m(await _api.post('$_p/stock/scan', data: {'code': code, 'rooms': true}));
+    return switch (J.s(d['type'])) {
+      'asset' => AssetTarget(AssetInfo.fromJson(J.m(d['asset']))),
+      'room' => RoomTarget(RoomInfo.fromJson(J.m(d['room']))),
+      _ => StockTarget(StockBatchInfo.fromJson(J.m(d['batch']))),
+    };
   }
+
+  /// Semua ruangan aktif (menu Cek aset ruangan).
+  Future<List<RoomInfo>> rooms() async {
+    final list = J.l(await _api.get('$_p/stock/rooms')).map(RoomInfo.fromJson).toList();
+    list.sort((a, b) => a.code.compareTo(b.code));
+    return list;
+  }
+
+  /// Isi satu ruangan sekarang: aset aktif dan keadaan aksi hari ini.
+  Future<RoomInfo> room(String code) async =>
+      RoomInfo.fromJson(J.m(await _api.get('$_p/stock/rooms/${Uri.encodeComponent(code)}')));
 
   Future<AssetInfo> recordMaintenance(
     String code, {
