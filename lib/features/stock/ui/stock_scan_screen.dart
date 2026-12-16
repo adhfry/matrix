@@ -16,6 +16,7 @@ import '../../../core/widgets/mx.dart';
 import '../data/stock_repository.dart';
 import 'asset_sheet.dart';
 import 'checklist_sheet.dart';
+import 'room_screens.dart';
 import 'scan_brackets.dart';
 import 'stock_history_screen.dart';
 import 'stock_take_sheet.dart';
@@ -204,6 +205,13 @@ class _StockScanScreenState extends ConsumerState<StockScanScreen>
               tone: Tone.ok,
             );
           }
+        // QR ruangan: daftar aset di ruangan itu.
+        case RoomTarget(:final room):
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => RoomAssetsScreen(code: room.code, name: room.name),
+            ),
+          );
         case StockTarget(:final batch):
           final res = await showStockTakeSheet(
             context,

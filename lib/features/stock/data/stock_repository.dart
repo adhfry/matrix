@@ -667,6 +667,16 @@ final stockRepositoryProvider = Provider<StockRepository>(
   (ref) => StockRepository(ref.watch(apiClientProvider)),
 );
 
+/// Daftar ruangan (menu Cek aset ruangan).
+final roomsProvider = FutureProvider.autoDispose<List<RoomInfo>>(
+  (ref) => ref.watch(stockRepositoryProvider).rooms(),
+);
+
+/// Isi satu ruangan sekarang (aset + keadaan aksi hari ini).
+final roomProvider = FutureProvider.autoDispose.family<RoomInfo, String>(
+  (ref, code) => ref.watch(stockRepositoryProvider).room(code),
+);
+
 final stockHistoryProvider = FutureProvider.autoDispose
     .family<StockHistory, DateTime>(
       (ref, m) => ref.watch(stockRepositoryProvider).history(m),

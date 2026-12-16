@@ -36,6 +36,7 @@ import '../../schedule/ui/shift_style.dart';
 import '../../shell/home_shell.dart';
 import '../../stock/data/stock_repository.dart';
 import '../../stock/ui/checklist_today_screen.dart';
+import '../../stock/ui/room_screens.dart';
 import '../../stock/ui/stock_scan_screen.dart';
 
 DateTime _thisMonth() {
@@ -1092,6 +1093,18 @@ class _Services extends ConsumerWidget {
                 hue: h.purple,
                 onTap: () => push(const SwapScreen()),
               ),
+            ],
+            [
+              _ServiceTile(
+                glyph: MxGlyph.ruangan,
+                title: 'Cek aset ruangan',
+                subtitle: 'Aset per ruangan',
+                hue: h.orange,
+                onTap: () => push(const RoomListScreen()),
+              ),
+              // Pengisi supaya tile tetap selebar kolom grid 3 kolom.
+              const Expanded(child: SizedBox.shrink()),
+              const Expanded(child: SizedBox.shrink()),
             ],
           ])
             Padding(

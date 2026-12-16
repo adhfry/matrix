@@ -34,6 +34,8 @@ enum MxGlyph {
 
   /// Dua panah berlawanan; pita aksen = panah bawah (tukar jadwal).
   tukar,
+  /// Pintu ruangan; pita aksen = tanda QR di daun pintu (cek aset ruangan).
+  ruangan,
 }
 
 class MxGlyphIcon extends StatelessWidget {
@@ -285,6 +287,14 @@ class _GlyphPainter extends CustomPainter {
         canvas.drawLine(o(11.4, 11), o(16.6, 11), rib);
         canvas.drawLine(o(11.4, 15), o(16.6, 15), main);
         canvas.drawLine(o(11.4, 18), o(14.2, 18), main);
+      case MxGlyph.ruangan:
+        canvas.drawLine(o(3, 21), o(21, 21), main);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(r(6, 3, 18, 21), Radius.circular(1.2 * k)),
+          main,
+        );
+        canvas.drawRect(r(9, 6.4, 13.4, 10.8), rib);
+        canvas.drawCircle(o(15.2, 13.4), 1.1 * k, ribFill);
       case MxGlyph.tukar:
         canvas.drawLine(o(4, 8), o(19.4, 8), main);
         canvas.drawPath(poly([o(15.8, 4.4), o(19.4, 8), o(15.8, 11.6)]), main);
