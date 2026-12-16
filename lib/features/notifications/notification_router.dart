@@ -10,6 +10,7 @@ import '../leave/ui/leave_screen.dart';
 import '../rapat/ui/rapat_detail_screen.dart';
 import '../rapat/ui/rapat_screen.dart';
 import '../sid/ui/sid_screen.dart';
+import '../skp/ui/skp_journal_screen.dart';
 import '../swap/ui/swap_screen.dart';
 import '../update/ui/update_views.dart';
 import '../shell/home_shell.dart';
@@ -64,6 +65,11 @@ Future<void> openNotificationRoute({
     case 'sid':
       await nav.push(
         MaterialPageRoute<void>(builder: (_) => const SidScreen()),
+      );
+    // Pengingat jurnal SKP -> daftar pekerjaan yang menunggu dibenarkan.
+    case 'skp_journal':
+      await nav.push(
+        MaterialPageRoute<void>(builder: (_) => const SkpJournalScreen()),
       );
     case 'update':
       await nav.push(

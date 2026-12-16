@@ -16,6 +16,8 @@ import '../../scanner/ui/scan_history_screen.dart';
 import '../../kinerja/ui/kinerja_screen.dart';
 import '../../leave/ui/leave_screen.dart';
 import '../../sid/ui/sid_screen.dart';
+import '../../skp/data/skp_journal_repository.dart';
+import '../../skp/ui/skp_journal_screen.dart';
 import '../../nfc_tap/data/nfc_tap_repository.dart';
 import '../../update/data/update_repository.dart';
 import '../../update/ui/update_views.dart';
@@ -261,6 +263,34 @@ class AccountScreen extends ConsumerWidget {
                                       ),
                                     );
                                     ref.invalidate(identityProvider);
+                                  },
+                                );
+                              },
+                            ),
+                            Builder(
+                              builder: (context) {
+                                final waiting = ref.watch(skpPendingProvider).value?.where((d) => d.locked == null).length;
+                                return ListTile(
+                                  leading: IconBadge(
+                                    Icons.fact_check_outlined,
+                                    size: 36,
+                                    background: context.hues.sky.bg,
+                                    color: context.hues.sky.fg,
+                                  ),
+                                  title: const Text('Jurnal SKP'),
+                                  subtitle: Text(
+                                    waiting == null || waiting == 0
+                                        ? 'Benarkan pekerjaan yang dirangkum sistem'
+                                        : '$waiting pekerjaan menunggu dibenarkan',
+                                  ),
+                                  trailing: waiting == null || waiting == 0
+                                      ? const Icon(Icons.chevron_right_rounded)
+                                      : StatusPill('$waiting', tone: Tone.pending, dense: true),
+                                  onTap: () async {
+                                    await Navigator.of(context).push(
+                                      MaterialPageRoute<void>(builder: (_) => const SkpJournalScreen()),
+                                    );
+                                    ref.invalidate(skpPendingProvider);
                                   },
                                 );
                               },
