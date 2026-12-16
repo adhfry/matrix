@@ -66,8 +66,10 @@ Future<void> openNotificationRoute({
       await nav.push(
         MaterialPageRoute<void>(builder: (_) => const SidScreen()),
       );
-    // Pengingat jurnal SKP -> daftar pekerjaan yang menunggu dibenarkan.
+    // Pengingat jurnal SKP -> daftar pekerjaan yang menunggu dibenarkan. Server mengirim "web" + alamat
+    // /matrix/my-skp?tab=jurnal supaya APK lama membuka web; versi ini membukanya di aplikasi.
     case 'skp_journal':
+    case 'web' when isSkpJournalUrl(webUrl):
       await nav.push(
         MaterialPageRoute<void>(builder: (_) => const SkpJournalScreen()),
       );
@@ -119,6 +121,12 @@ Future<void> openNotificationRoute({
         );
       }
   }
+}
+
+/// Alamat web Jurnal harian SKP Saya (".../matrix/my-skp?tab=jurnal").
+bool isSkpJournalUrl(String? webUrl) {
+  final u = Uri.tryParse(webUrl ?? '');
+  return u != null && u.path.endsWith('/matrix/my-skp') && u.queryParameters['tab'] == 'jurnal';
 }
 
 /// Id rapat dari "rapat?id=5" atau alamat web ".../sirapat/meetings/5".
