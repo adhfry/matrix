@@ -18,6 +18,7 @@ import '../../attendance/data/attendance_models.dart';
 import '../../attendance/data/attendance_repository.dart';
 import '../../attendance/logic/attendance_gate.dart';
 import '../../attendance/ui/attendance_launcher.dart';
+import '../../attendance/ui/break_card.dart';
 import '../../documents/ui/documents_screen.dart';
 import '../../drive/ui/drive_screen.dart';
 import '../../rapat/data/rapat_repository.dart';
@@ -704,7 +705,14 @@ class _TodayCard extends ConsumerWidget {
                       'Check-in ${Fmt.dayMedium(staleIn)} pukul ${Fmt.timeOf(staleIn)} belum ditutup. Sistem menutupnya otomatis sebagai lupa check-out; hubungi admin bila ada kendala.',
                 )
               else
-                _GateStatus(gate: gate),
+                _GateStatus(gate: gate, breakInfo: cfg.breakInfo),
+              if (cfg.breakInfo != null && staleIn == null) ...[
+                const SizedBox(height: Sp.md),
+                BreakCard(
+                  info: cfg.breakInfo!,
+                  bankSeconds: cfg.timeBankMonthSeconds,
+                ),
+              ],
               if (gate.canAttend) ...[
                 const SizedBox(height: Sp.lg),
                 SizedBox(
@@ -719,7 +727,11 @@ class _TodayCard extends ConsumerWidget {
                       size: 22,
                     ),
                     label: Text(
-                      cfg.isCheckOut
+                      cfg.isBreakStart
+                          ? 'Istirahat sekarang'
+                          : cfg.isBreakEnd
+                          ? 'Check-in sesi 2'
+                          : cfg.isCheckOut
                           ? 'Check-out sekarang'
                           : 'Check-in sekarang',
                     ),
@@ -933,13 +945,14 @@ class _TodayStats extends ConsumerWidget {
 
 /// Kalimat keadaan absen (hitung mundur berjalan tiap detik).
 class _GateStatus extends ConsumerWidget {
-  const _GateStatus({required this.gate});
+  const _GateStatus({required this.gate, this.breakInfo});
   final Gate gate;
+  final BreakInfo? breakInfo;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final now = ref.watch(clockProvider).value ?? DateTime.now();
-    final t = gateText(gate, now);
+    final t = gateText(gate, now, breakInfo: breakInfo);
     return _StatusBar(
       tone: t.tone,
       icon: switch (t.tone) {

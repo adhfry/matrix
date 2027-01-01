@@ -114,6 +114,8 @@ class AttendanceConfig {
     this.ongoingCheckIn,
     this.ongoingShiftName,
     this.early = const EarlyCheckoutInfo(),
+    this.breakInfo,
+    this.timeBankMonthSeconds = 0,
   });
 
   final String userName;
@@ -130,6 +132,16 @@ class AttendanceConfig {
   final DateTime? ongoingCheckIn;
   final String? ongoingShiftName;
   final EarlyCheckoutInfo early;
+
+  /// Istirahat 2 sesi (shift pagi/siang 7,5 jam). null = shift tanpa istirahat.
+  final BreakInfo? breakInfo;
+
+  /// Bank waktu bulan ini: istirahat yang tidak dipakai (detik).
+  final int timeBankMonthSeconds;
+
+  /// Tombol utama saat sesi berjalan: mulai istirahat / kembali dari istirahat.
+  bool get isBreakStart => breakInfo?.action == 'BREAK_START';
+  bool get isBreakEnd => breakInfo?.action == 'BREAK_END';
 
   bool get isCheckOut => nextAction == 'CHECK_OUT';
   bool get isFlexi => mode == 'Flexi';
@@ -156,8 +168,63 @@ class AttendanceConfig {
       ongoingCheckIn: ongoing == null ? null : J.dt(ongoing['check_in']),
       ongoingShiftName: ongoing == null ? null : J.s(ongoing['shift_name']),
       early: EarlyCheckoutInfo.fromJson(J.m(j['early_checkout'])),
+      breakInfo: j['break'] is Map ? BreakInfo.fromJson(J.m(j['break'])) : null,
+      timeBankMonthSeconds: J.i(J.m(j['time_bank'])['month_seconds']),
     );
   }
+}
+
+/// Istirahat 2 sesi dari server (BreakRules): jendela, jatah, keadaan.
+class BreakInfo {
+  const BreakInfo({
+    required this.durationMinutes,
+    required this.windowStart,
+    required this.windowEnd,
+    this.suggestedStart,
+    this.windowOpen = false,
+    this.state,
+    this.action,
+    this.breakOutAt,
+    this.breakInAt,
+    this.returnBy,
+    this.secondsLeft,
+    this.netMinutes = 0,
+  });
+
+  final int durationMinutes;
+  final String windowStart; // "HH:mm"
+  final String windowEnd;
+  final String? suggestedStart;
+  final bool windowOpen;
+
+  /// none | on_break | done | not_returned (null = belum check-in).
+  final String? state;
+
+  /// BREAK_START | BREAK_END | null.
+  final String? action;
+  final DateTime? breakOutAt;
+  final DateTime? breakInAt;
+  final DateTime? returnBy;
+  final int? secondsLeft;
+  final int netMinutes;
+
+  bool get onBreak => state == 'on_break';
+  bool get done => state == 'done';
+
+  factory BreakInfo.fromJson(Map<String, dynamic> j) => BreakInfo(
+    durationMinutes: J.i(j['duration_minutes'], 90),
+    windowStart: J.s(j['window_start']) ?? '-',
+    windowEnd: J.s(j['window_end']) ?? '-',
+    suggestedStart: J.s(j['suggested_start']),
+    windowOpen: J.b(j['window_open']),
+    state: J.s(j['state']),
+    action: J.s(j['action']),
+    breakOutAt: J.dt(j['break_out_at']),
+    breakInAt: J.dt(j['break_in_at']),
+    returnBy: J.dt(j['return_by']),
+    secondsLeft: j['seconds_left'] == null ? null : J.i(j['seconds_left']),
+    netMinutes: J.i(j['net_minutes']),
+  );
 }
 
 /// Status "Pulang lebih awal" dari server (EarlyCheckoutService).

@@ -31,11 +31,13 @@ class AttendanceRepository {
     required double longitude,
     required int? locationId,
     required File photo,
+    String? action, // check_in | break_start | break_end | check_out
   }) async {
     final form = FormData.fromMap({
       'latitude': latitude.toString(),
       'longitude': longitude.toString(),
       'location_id': ?locationId?.toString(),
+      'action': ?action,
       'photo': await MultipartFile.fromFile(
         photo.path,
         filename:

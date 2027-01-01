@@ -43,11 +43,15 @@ class AttendanceScreen extends ConsumerStatefulWidget {
     required this.config,
     this.early = false,
     this.reason,
+    this.action,
   });
 
   final AttendanceConfig config;
   final bool early;
   final String? reason;
+
+  /// check_in | break_start | break_end | check_out (istirahat 2 sesi).
+  final String? action;
 
   @override
   ConsumerState<AttendanceScreen> createState() => _AttendanceScreenState();
@@ -85,7 +89,13 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
 
   String get _title => widget.early
       ? 'Pulang lebih awal'
-      : (widget.config.isCheckOut ? 'Check-out' : 'Check-in');
+      : switch (widget.action) {
+          'break_start' => 'Mulai istirahat',
+          'break_end' => 'Check-in sesi 2',
+          'check_out' => 'Check-out',
+          'check_in' => 'Check-in',
+          _ => widget.config.isCheckOut ? 'Check-out' : 'Check-in',
+        };
 
   @override
   void initState() {
@@ -299,6 +309,7 @@ class _AttendanceScreenState extends ConsumerState<AttendanceScreen>
             )
           : await repo.submit(
               checkOut: widget.config.isCheckOut,
+              action: widget.action,
               latitude: pos.latitude,
               longitude: pos.longitude,
               locationId: _pre.nearest?.inRange == true

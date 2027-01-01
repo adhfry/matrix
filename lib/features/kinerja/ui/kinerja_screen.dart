@@ -12,16 +12,21 @@ import '../../../core/widgets/mx.dart';
 import '../data/kinerja_models.dart';
 import '../data/kinerja_repository.dart';
 import 'day_row_tile.dart';
+import 'jaspel_claim_flow.dart';
 import 'jaspel_detail_screen.dart';
 
 /// Buka tab Kinerja di bulan tertentu (dari voucher jaspel di Beranda).
 /// Kinerja kini layar tersendiri (tab bawah = Chat): dibuka dari Beranda,
 /// Akun, dan notifikasi jaspel. [month] = langsung ke bulan itu.
-Future<void> openKinerja(BuildContext context, WidgetRef ref, {DateTime? month}) {
+Future<void> openKinerja(
+  BuildContext context,
+  WidgetRef ref, {
+  DateTime? month,
+}) {
   if (month != null) ref.read(kinerjaJumpProvider.notifier).go(month);
-  return Navigator.of(context).push(
-    MaterialPageRoute<void>(builder: (_) => const KinerjaScreen()),
-  );
+  return Navigator.of(
+    context,
+  ).push(MaterialPageRoute<void>(builder: (_) => const KinerjaScreen()));
 }
 
 class KinerjaJump extends Notifier<DateTime?> {
@@ -74,11 +79,36 @@ class _KinerjaScreenState extends ConsumerState<KinerjaScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        'Kinerja',
-                        style: context.text.headlineSmall?.copyWith(
-                          color: context.mx.onHero,
-                        ),
+                      // Tombol kembali satu baris dengan judul (sebelumnya
+                      // melayang di atas hero dan menutupi tulisan "Kinerja").
+                      Row(
+                        children: [
+                          if (Navigator.of(context).canPop()) ...[
+                            SizedBox(
+                              width: 40,
+                              height: 40,
+                              child: IconButton(
+                                padding: EdgeInsets.zero,
+                                tooltip: 'Kembali',
+                                onPressed: () =>
+                                    Navigator.of(context).maybePop(),
+                                icon: Icon(
+                                  Icons.arrow_back_rounded,
+                                  color: context.mx.onHero,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: Sp.xs),
+                          ],
+                          Expanded(
+                            child: Text(
+                              'Kinerja',
+                              style: context.text.headlineSmall?.copyWith(
+                                color: context.mx.onHero,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: Sp.xs),
                       MonthSwitcher(
@@ -155,12 +185,6 @@ class _KinerjaScreenState extends ConsumerState<KinerjaScreen> {
             ),
           ),
           const StatusScrim(),
-          if (Navigator.of(context).canPop())
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + 4,
-              left: 4,
-              child: BackButton(color: context.mx.onHero),
-            ),
         ],
       ),
     );
@@ -276,14 +300,6 @@ class _JaspelCardState extends ConsumerState<_JaspelCard> {
 
   Future<void> _claim() async {
     final p = widget.k.payroll;
-    final ok = await confirmDialog(
-      context,
-      title: 'Klaim jaspel ${Fmt.monthYear(widget.k.month)}?',
-      message:
-          'Jaspel sebesar ${Fmt.rupiah(p.finalSalary)} akan diajukan ke admin untuk dibayarkan.',
-      confirmLabel: 'Klaim',
-    );
-    if (!ok || !mounted) return;
     setState(() => _claiming = true);
     try {
       final repo = ref.read(kinerjaRepositoryProvider);
@@ -293,8 +309,16 @@ class _JaspelCardState extends ConsumerState<_JaspelCard> {
         final check = await repo.checkCurrent();
         if (!check.eligible) throw ApiException(check.message);
       }
-      final msg = await repo.claim(p.id!);
       if (!mounted) return;
+      // Syarat dan Ketentuan -> tanda tangan (jaspel_claim_flow.dart).
+      final msg = await startJaspelClaim(
+        context,
+        ref,
+        payrollId: p.id!,
+        month: widget.k.month,
+        amount: p.finalSalary,
+      );
+      if (msg == null || !mounted) return;
       showMxSnack(context, msg, tone: Tone.ok);
       ref.invalidate(kinerjaMonthProvider(widget.k.month));
       ref.invalidate(unclaimedJaspelProvider);
@@ -419,6 +443,34 @@ class _JaspelCardState extends ConsumerState<_JaspelCard> {
               'Remunerasi ${Fmt.rupiah(p.totalAllowances)} dikurangi potongan ${Fmt.rupiah(p.totalDeductions)}',
               style: context.text.bodySmall,
             ),
+          if (p.status == 'Requested' || p.status == 'Processed') ...[
+            const SizedBox(height: Sp.md),
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: Sp.md,
+                vertical: Sp.sm,
+              ),
+              decoration: BoxDecoration(
+                color: c.pendingContainer,
+                borderRadius: BorderRadius.circular(Radii.control),
+              ),
+              child: Row(
+                children: [
+                  Icon(Icons.schedule_rounded, size: 18, color: c.pending),
+                  const SizedBox(width: Sp.sm),
+                  Expanded(
+                    child: Text(
+                      'Sedang Menunggu Pencairan ke Rekening',
+                      style: context.text.labelLarge?.copyWith(
+                        color: c.pending,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: Sp.lg),
           SizedBox(
             width: double.infinity,

@@ -1,4 +1,7 @@
 import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -41,13 +44,37 @@ class KinerjaRepository {
     return file;
   }
 
-  /// Ajukan klaim jaspel yang sudah dipublikasikan.
-  Future<String> claim(int payrollId) async {
-    final res = await _api.postWithMessage(
-      '$_p/jaspel/request',
-      data: {'payroll_id': payrollId},
+  /// Syarat dan Ketentuan Klaim Jaspel yang berlaku (poin + versi).
+  Future<({String title, List<String> items, String version})>
+  claimTerms() async {
+    final d = J.m(await _api.get('$_p/jaspel/claim-terms'));
+    return (
+      title: J.s(d['title']) ?? 'Syarat dan Ketentuan Klaim Jaspel',
+      items: J.l(d['items']).map((e) => e.toString()).toList(),
+      version: J.s(d['version']) ?? '',
     );
-    return res.message ?? 'Klaim terkirim. Menunggu persetujuan admin.';
+  }
+
+  /// Klaim jaspel: setuju S&K [termsVersion] + tanda tangan PNG penerima.
+  Future<String> claim(
+    int payrollId, {
+    required Uint8List signature,
+    required String termsVersion,
+  }) async {
+    final form = FormData.fromMap({
+      'payroll_id': payrollId.toString(),
+      'agree': '1',
+      'terms_version': termsVersion,
+      'channel': 'app',
+      'signature': MultipartFile.fromBytes(
+        signature,
+        filename: 'tanda-tangan.png',
+        contentType: DioMediaType('image', 'png'),
+      ),
+    });
+    final res = await _api.postWithMessage('$_p/jaspel/request', data: form);
+    return res.message ??
+        'Klaim terkirim. Jaspel sedang menunggu pencairan ke rekening Anda.';
   }
 
   /// Jaspel bulan lalu yang sudah dipublikasikan tetapi belum diklaim.

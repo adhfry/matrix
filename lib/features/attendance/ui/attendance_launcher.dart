@@ -13,10 +13,34 @@ import '../logic/attendance_gate.dart';
 import 'attendance_screen.dart';
 
 /// Kalimat keadaan absen untuk pegawai (dipakai Beranda & tombol Absen tengah).
-({String text, Tone tone}) gateText(Gate gate, DateTime now) {
+({String text, Tone tone}) gateText(
+  Gate gate,
+  DateTime now, {
+  BreakInfo? breakInfo,
+}) {
   String countdown(DateTime until) {
     final s = until.difference(now).inSeconds;
     return s <= 0 ? 'sebentar lagi' : 'dalam ${Fmt.hmLong(s)}';
+  }
+
+  final br = breakInfo;
+  if (br != null && gate.kind == GateKind.canCheckOut) {
+    if (br.action == 'BREAK_END' && br.returnBy != null) {
+      final late = now.isAfter(br.returnBy!);
+      return (
+        text: late
+            ? 'Jatah istirahat sudah habis. Segera check-in sesi 2 di Labkesda; kelebihannya memotong jam kerja per detik.'
+            : 'Sedang istirahat. Check-in sesi 2 di Labkesda sebelum pukul ${Fmt.timeOf(br.returnBy!)}.',
+        tone: late ? Tone.alert : Tone.pending,
+      );
+    }
+    if (br.action == 'BREAK_START') {
+      return (
+        text:
+            'Jendela istirahat terbuka sampai ${br.windowEnd}. Jatah ${br.durationMinutes} menit dihitung sejak Anda mulai istirahat.',
+        tone: Tone.ok,
+      );
+    }
   }
 
   return switch (gate.kind) {
@@ -61,10 +85,12 @@ import 'attendance_screen.dart';
 }
 
 /// Buka layar absen bila jendela terbuka; bila tidak, jelaskan alasannya.
+/// [action] memaksa tombol tertentu (mis. 'check_out' = pulang di jendela istirahat).
 Future<void> launchAttendance(
   BuildContext context,
   WidgetRef ref, {
   AttendanceConfig? config,
+  String? action,
 }) async {
   AttendanceConfig cfg;
   try {
@@ -138,7 +164,94 @@ Future<void> launchAttendance(
     return;
   }
 
-  await _openScreen(context, ref, AttendanceScreen(config: cfg));
+  var act =
+      action ??
+      (cfg.isBreakStart
+          ? 'break_start'
+          : cfg.isBreakEnd
+          ? 'break_end'
+          : (cfg.isCheckOut ? 'check_out' : 'check_in'));
+
+  // Jendela istirahat: tanya dulu mulai istirahat atau pulang.
+  if (act == 'break_start' && action == null) {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      builder: (_) => _BreakStartSheet(info: cfg.breakInfo!),
+    );
+    if (choice == null || !context.mounted) return;
+    act = choice;
+  }
+  if (!context.mounted) return;
+
+  await _openScreen(context, ref, AttendanceScreen(config: cfg, action: act));
+}
+
+/// Lembar sebelum kamera: mulai istirahat (jatah dihitung sejak sekarang) atau
+/// pulang. Check-in sesi 2 wajib di Labkesda.
+class _BreakStartSheet extends StatelessWidget {
+  const _BreakStartSheet({required this.info});
+  final BreakInfo info;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.mx;
+    final back = DateTime.now().add(Duration(minutes: info.durationMinutes));
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(Sp.xl, 0, Sp.xl, Sp.lg),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            IconBadge(
+              Icons.free_breakfast_rounded,
+              size: 52,
+              background: c.primaryContainer,
+              color: c.primary,
+            ),
+            const SizedBox(height: Sp.lg),
+            Text('Waktunya istirahat', style: context.text.titleMedium),
+            const SizedBox(height: Sp.xs),
+            Text(
+              'Jatah istirahat ${info.durationMinutes} menit dihitung sejak foto ini. '
+              'Check-in sesi 2 di Labkesda sebelum pukul ${Fmt.timeOf(back)}; '
+              'aplikasi mengingatkan 30, 15, dan 5 menit sebelumnya.',
+              style: context.text.bodyMedium?.copyWith(color: c.inkMuted),
+            ),
+            const SizedBox(height: Sp.sm),
+            Text(
+              'Tidak istirahat? Cukup lanjut bekerja. Istirahat yang tidak dipakai dicatat sebagai bank waktu.',
+              style: context.text.bodySmall?.copyWith(color: c.inkMuted),
+            ),
+            const SizedBox(height: Sp.xl),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                onPressed: () => Navigator.pop(context, 'break_start'),
+                icon: const Icon(Icons.free_breakfast_rounded),
+                label: const Text('Mulai istirahat'),
+              ),
+            ),
+            const SizedBox(height: Sp.sm),
+            SizedBox(
+              width: double.infinity,
+              child: OutlinedButton.icon(
+                onPressed: () => Navigator.pop(context, 'check_out'),
+                icon: const Icon(Icons.logout_rounded),
+                label: const Text('Saya pulang (check-out)'),
+              ),
+            ),
+            const SizedBox(height: Sp.xs),
+            Text(
+              'Pulang sebelum jam kerja selesai dihitung pulang cepat.',
+              style: context.text.bodySmall?.copyWith(color: c.inkMuted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// Pulang lebih awal: check-out dari mana saja sebelum jendela check-out.
