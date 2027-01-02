@@ -221,7 +221,7 @@ class _BreakStartSheet extends StatelessWidget {
             ),
             const SizedBox(height: Sp.sm),
             Text(
-              'Tidak istirahat? Cukup lanjut bekerja. Istirahat yang tidak dipakai dicatat sebagai bank waktu.',
+              'Tidak istirahat? Cukup lanjut bekerja, tercatat "Tidak Beristirahat".',
               style: context.text.bodySmall?.copyWith(color: c.inkMuted),
             ),
             const SizedBox(height: Sp.xl),

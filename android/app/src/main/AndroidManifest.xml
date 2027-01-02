@@ -7,6 +7,8 @@
     <!-- Location Permissions -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- Cek lokasi istirahat dari server saat MATRIX tertutup (2.8.0) -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION"/>
     
     <!-- Camera Permissions -->
     <uses-permission android:name="android.permission.CAMERA"/>

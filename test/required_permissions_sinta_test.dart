@@ -11,6 +11,9 @@ void main() {
   testWidgets('Izin wajib: semua izin tampil, yang belum diberi punya tombol', (
     t,
   ) async {
+    t.view.physicalSize = const Size(1080, 2400);
+    t.view.devicePixelRatio = 2.6;
+    addTearDown(t.view.reset);
     final asked = <ReqPerm>[];
     var all = 0;
     await t.pumpWidget(

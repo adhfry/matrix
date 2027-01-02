@@ -18,8 +18,9 @@ enum ReqPerm {
     Icons.notifications_active_outlined,
   ),
   lokasi(
-    'Lokasi',
-    'Memastikan Anda berada di titik absen. Hanya dibaca saat MATRIX terbuka.',
+    'Lokasi sepanjang waktu',
+    'Memastikan Anda di titik absen. Di jendela istirahat, bila belum '
+        'istirahat, lokasi dicek sesekali walau MATRIX tertutup.',
     Icons.location_on_outlined,
   ),
   kamera(
@@ -47,7 +48,8 @@ enum ReqPerm {
 
   Permission get _permission => switch (this) {
     ReqPerm.notifikasi => Permission.notification,
-    ReqPerm.lokasi => Permission.locationWhenInUse,
+    // Sejak 2.8.0: cek lokasi istirahat di latar belakang (BreakGeoCheck server).
+    ReqPerm.lokasi => Permission.locationAlways,
     ReqPerm.kamera => Permission.camera,
     ReqPerm.mikrofon => Permission.microphone,
     ReqPerm.baterai => Permission.ignoreBatteryOptimizations,
@@ -89,6 +91,15 @@ class RequiredPermissions {
     if (now.blocked) {
       await openAppSettings();
       return;
+    }
+    // Android: izin "sepanjang waktu" hanya bisa diminta setelah izin saat
+    // aplikasi dipakai; Android 11+ lalu membuka halaman Izin lokasi.
+    if (p == ReqPerm.lokasi && !(await Permission.locationWhenInUse.isGranted)) {
+      final first = await Permission.locationWhenInUse.request();
+      if (!first.isGranted) {
+        if (first.isPermanentlyDenied) await openAppSettings();
+        return;
+      }
     }
     final s = await p._permission.request();
     if (p == ReqPerm.notifikasi && s.isGranted) {

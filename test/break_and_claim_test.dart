@@ -43,7 +43,7 @@ class _FakeRepo extends Fake implements KinerjaRepository {
   }
 }
 
-Future<void> _pumpCard(WidgetTester tester, BreakInfo info, {int bank = 0}) =>
+Future<void> _pumpCard(WidgetTester tester, BreakInfo info) =>
     tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -54,7 +54,7 @@ Future<void> _pumpCard(WidgetTester tester, BreakInfo info, {int bank = 0}) =>
         child: MaterialApp(
           theme: AppTheme.light(),
           home: Scaffold(
-            body: BreakCard(info: info, bankSeconds: bank),
+            body: BreakCard(info: info),
           ),
         ),
       ),
@@ -82,7 +82,6 @@ void main() {
       expect(start.isCheckOut, isTrue); // APK lama tetap bisa absen
       expect(start.isBreakStart, isTrue);
       expect(start.isBreakEnd, isFalse);
-      expect(start.timeBankMonthSeconds, 5400);
 
       final plain = AttendanceConfig.fromJson(_config());
       expect(plain.breakInfo, isNull);
@@ -104,16 +103,51 @@ void main() {
         'break_out_at': '2027-01-04 12:00:00',
         'return_by': '2027-01-04 13:30:00',
       }),
-      bank: 3600,
     );
     await tester.pump();
     expect(find.text('Sedang istirahat'), findsOneWidget);
     expect(find.text('00:30:00'), findsOneWidget);
     expect(find.text('kembali 13.30'), findsOneWidget);
-    expect(find.text('Bank waktu 1 j'), findsOneWidget);
+    expect(find.textContaining('Bank waktu'), findsNothing);
   });
 
-  testWidgets('selesai lebih cepat: sisa istirahat masuk bank waktu', (
+  testWidgets('istirahat otomatis karena di luar area Labkesda', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      BreakInfo.fromJson({
+        'duration_minutes': 90,
+        'window_start': '11:00',
+        'window_end': '13:00',
+        'state': 'on_break',
+        'break_out_at': '2027-01-04 12:10:00',
+        'return_by': '2027-01-04 13:40:00',
+        'auto_started': true,
+      }),
+    );
+    await tester.pump();
+    expect(find.textContaining('Dimulai otomatis 12.10'), findsOneWidget);
+  });
+
+  testWidgets('jendela tutup tanpa istirahat: Tidak Beristirahat', (
+    tester,
+  ) async {
+    await _pumpCard(
+      tester,
+      BreakInfo.fromJson({
+        'duration_minutes': 90,
+        'window_start': '11:00',
+        'window_end': '13:00',
+        'state': 'none',
+        'skipped': true,
+      }),
+    );
+    await tester.pump();
+    expect(find.textContaining('Tidak Beristirahat'), findsOneWidget);
+  });
+
+  testWidgets('selesai lebih cepat: tanpa menyebut bank waktu', (
     tester,
   ) async {
     await _pumpCard(
@@ -128,10 +162,8 @@ void main() {
       }),
     );
     await tester.pump();
-    expect(
-      find.textContaining('Sisa 30 menit masuk bank waktu'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('(1 jam)'), findsOneWidget);
+    expect(find.textContaining('bank waktu'), findsNothing);
   });
 
   testWidgets('klaim: S&K wajib dicentang di akhir, lalu layar tanda tangan', (

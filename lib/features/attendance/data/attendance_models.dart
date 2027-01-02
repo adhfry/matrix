@@ -115,7 +115,6 @@ class AttendanceConfig {
     this.ongoingShiftName,
     this.early = const EarlyCheckoutInfo(),
     this.breakInfo,
-    this.timeBankMonthSeconds = 0,
   });
 
   final String userName;
@@ -136,8 +135,6 @@ class AttendanceConfig {
   /// Istirahat 2 sesi (shift pagi/siang 7,5 jam). null = shift tanpa istirahat.
   final BreakInfo? breakInfo;
 
-  /// Bank waktu bulan ini: istirahat yang tidak dipakai (detik).
-  final int timeBankMonthSeconds;
 
   /// Tombol utama saat sesi berjalan: mulai istirahat / kembali dari istirahat.
   bool get isBreakStart => breakInfo?.action == 'BREAK_START';
@@ -169,7 +166,6 @@ class AttendanceConfig {
       ongoingShiftName: ongoing == null ? null : J.s(ongoing['shift_name']),
       early: EarlyCheckoutInfo.fromJson(J.m(j['early_checkout'])),
       breakInfo: j['break'] is Map ? BreakInfo.fromJson(J.m(j['break'])) : null,
-      timeBankMonthSeconds: J.i(J.m(j['time_bank'])['month_seconds']),
     );
   }
 }
@@ -189,6 +185,8 @@ class BreakInfo {
     this.returnBy,
     this.secondsLeft,
     this.netMinutes = 0,
+    this.autoStarted = false,
+    this.skipped = false,
   });
 
   final int durationMinutes;
@@ -208,6 +206,12 @@ class BreakInfo {
   final int? secondsLeft;
   final int netMinutes;
 
+  /// Istirahat dimulai otomatis karena HP di luar area Labkesda (cek lokasi).
+  final bool autoStarted;
+
+  /// Jendela istirahat sudah tutup tanpa istirahat: "Tidak Beristirahat".
+  final bool skipped;
+
   bool get onBreak => state == 'on_break';
   bool get done => state == 'done';
 
@@ -224,6 +228,8 @@ class BreakInfo {
     returnBy: J.dt(j['return_by']),
     secondsLeft: j['seconds_left'] == null ? null : J.i(j['seconds_left']),
     netMinutes: J.i(j['net_minutes']),
+    autoStarted: J.b(j['auto_started']),
+    skipped: J.b(j['skipped']),
   );
 }
 

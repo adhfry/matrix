@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../app/app.dart';
+import '../api/api_client.dart';
 import '../../features/approvals/ui/decision_sheet.dart';
 import '../../features/calls/call_controller.dart';
 import '../../features/attendance/data/attendance_repository.dart';
@@ -25,6 +26,7 @@ import '../../features/schedule/data/schedule_repository.dart';
 import '../../features/schedule/ui/schedule_screen.dart';
 import '../../features/swap/data/swap_repository.dart';
 import '../../features/shell/home_shell.dart';
+import 'break_probe.dart';
 import 'interactive_push.dart';
 import 'push_channels.dart';
 import '../../features/chat/ui/chat_list_screen.dart';
@@ -219,6 +221,9 @@ class PushService {
   /// Saat aplikasi terbuka FCM tidak menampilkan notifikasi; tampilkan sendiri
   /// dengan kanal & tag yang sama (pesan beruntun satu percakapan menyatu).
   Future<void> _onForeground(RemoteMessage m) async {
+    if (isBreakProbe(m.data)) {
+      return answerBreakProbe(m.data, api: _ref.read(apiClientProvider));
+    }
     if (isCallPush(m.data)) return _onCallPush(m.data);
     // Telepon SINTA saat aplikasi terbuka: berdering + layar telepon langsung tampil.
     if (isSintaCall(m.data)) {

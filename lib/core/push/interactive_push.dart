@@ -10,6 +10,7 @@ import '../../features/chat/data/chat_socket.dart';
 import '../api/api_client.dart';
 import '../format/fmt.dart';
 import '../storage/secure_store.dart';
+import 'break_probe.dart';
 import 'push_channels.dart';
 
 /// Notifikasi bertombol yang digambar aplikasi sendiri. Server mengirimnya
@@ -54,6 +55,7 @@ int pushNotificationId(String? tag, Map<String, dynamic> data) =>
 /// atau tertutup. Pesan biasa (notifikasi) sudah ditampilkan Android sendiri.
 @pragma('vm:entry-point')
 Future<void> onBackgroundPush(RemoteMessage message) async {
+  if (isBreakProbe(message.data)) return answerBreakProbe(message.data);
   if (!isInteractivePush(message.data)) return;
   final local = FlutterLocalNotificationsPlugin();
   await local.initialize(

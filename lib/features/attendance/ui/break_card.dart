@@ -7,12 +7,12 @@ import '../../../core/format/fmt.dart';
 import '../data/attendance_models.dart';
 
 /// Istirahat 2 sesi di Beranda: jendela & jatah, hitung mundur saat istirahat,
-/// ringkasan setelah kembali, dan bank waktu bulan ini (istirahat tak dipakai).
+/// dan ringkasan setelah kembali. Tidak istirahat cukup tercatat "Tidak
+/// Beristirahat" (jam kerja terus berjalan); surplus waktu hanya untuk admin.
 class BreakCard extends ConsumerWidget {
-  const BreakCard({super.key, required this.info, this.bankSeconds = 0});
+  const BreakCard({super.key, required this.info});
 
   final BreakInfo info;
-  final int bankSeconds;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -62,6 +62,8 @@ class BreakCard extends ConsumerWidget {
           Text(
             over
                 ? 'Jatah ${info.durationMinutes} menit habis. Kelebihan istirahat memotong jam kerja per detik.'
+                : info.autoStarted
+                ? 'Dimulai otomatis ${Fmt.timeOf(info.breakOutAt!)} karena Anda di luar area Labkesda. Check-in sesi 2 di Labkesda sebelum waktunya habis.'
                 : 'Mulai ${Fmt.timeOf(info.breakOutAt!)}. Check-in sesi 2 di Labkesda sebelum waktunya habis.',
             style: context.text.bodySmall?.copyWith(
               color: over ? c.alert : c.inkMuted,
@@ -72,15 +74,10 @@ class BreakCard extends ConsumerWidget {
     } else if (info.done && info.breakOutAt != null && info.breakInAt != null) {
       final taken = info.breakInAt!.difference(info.breakOutAt!).inSeconds;
       final over = taken - total;
-      final spare = total - taken;
       body = Text(
         'Istirahat ${Fmt.timeOf(info.breakOutAt!)}–${Fmt.timeOf(info.breakInAt!)} '
         '(${Fmt.hmLong(taken)}).'
-        '${over > 0
-            ? ' Lebih ${Fmt.hmLong(over)} dari jatah.'
-            : spare >= 60
-            ? ' Sisa ${Fmt.hmLong(spare)} masuk bank waktu.'
-            : ''}',
+        '${over > 0 ? ' Lebih ${Fmt.hmLong(over)} dari jatah.' : ' Selamat melanjutkan pelayanan.'}',
         style: context.text.bodyMedium?.copyWith(
           color: over > 0 ? c.alert : c.ink,
         ),
@@ -90,11 +87,16 @@ class BreakCard extends ConsumerWidget {
         'Tidak check-in kembali setelah istirahat. Pulang dicatat di jam mulai istirahat.',
         style: context.text.bodyMedium?.copyWith(color: c.alert),
       );
+    } else if (info.skipped) {
+      body = Text(
+        'Tidak Beristirahat. Jam kerja terus berjalan sampai pulang.',
+        style: context.text.bodyMedium?.copyWith(color: c.inkMuted),
+      );
     } else {
       body = Text(
         'Jatah ${info.durationMinutes} menit di jendela ${info.windowStart}–${info.windowEnd}'
         '${info.suggestedStart != null ? ', disarankan mulai ${info.suggestedStart}' : ''}. '
-        'Tidak istirahat? Sisanya masuk bank waktu.',
+        'Tidak istirahat? Cukup lanjut bekerja, tercatat "Tidak Beristirahat".',
         style: context.text.bodyMedium?.copyWith(color: c.inkMuted),
       );
     }
@@ -122,27 +124,6 @@ class BreakCard extends ConsumerWidget {
                   ),
                 ),
               ),
-              if (bankSeconds > 0)
-                Semantics(
-                  label: 'Bank waktu bulan ini ${Fmt.hmLong(bankSeconds)}',
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: Sp.sm,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.primaryContainer,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                    child: Text(
-                      'Bank waktu ${Fmt.hm(bankSeconds)}',
-                      style: context.text.labelSmall?.copyWith(
-                        color: c.primary,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ),
             ],
           ),
           const SizedBox(height: Sp.sm),

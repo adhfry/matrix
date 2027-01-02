@@ -708,10 +708,7 @@ class _TodayCard extends ConsumerWidget {
                 _GateStatus(gate: gate, breakInfo: cfg.breakInfo),
               if (cfg.breakInfo != null && staleIn == null) ...[
                 const SizedBox(height: Sp.md),
-                BreakCard(
-                  info: cfg.breakInfo!,
-                  bankSeconds: cfg.timeBankMonthSeconds,
-                ),
+                BreakCard(info: cfg.breakInfo!),
               ],
               if (gate.canAttend) ...[
                 const SizedBox(height: Sp.lg),
